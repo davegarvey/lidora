@@ -2,7 +2,7 @@
 
 ## Purpose
 
-This capability reduces duplicate upstream feed requests through Sift's shared proxy while preserving browser-local parsing, storage, synchronization, and HTTP validator semantics.
+This capability reduces duplicate upstream feed requests through Lidora's shared proxy while preserving browser-local parsing, storage, synchronization, and HTTP validator semantics.
 
 ## Requirements
 
@@ -10,7 +10,7 @@ This capability reduces duplicate upstream feed requests through Sift's shared p
 
 The `/feed` proxy SHALL cache successful feed representations using the complete upstream URL as the cache identity. Meaningful query parameters SHALL be preserved; the cache key SHALL NOT collapse distinct URLs into one representation.
 
-The cache SHALL store the response body and its upstream `ETag` and `Last-Modified` validators. An upstream `Set-Cookie` or `Vary: *` header SHALL NOT prevent caching, because the proxy sends no client credentials and never returns upstream cookies. Representations larger than 2 MB SHALL NOT be cached.
+The cache SHALL store the response body and its upstream `ETag` and `Last-Modified` validators. An upstream `Set-Cookie` or `Vary: *` header SHALL NOT prevent caching, because the proxy sends no client credentials and never returns upstream cookies. Representations larger than 8 MiB SHALL NOT be cached. A process-local memory cache SHALL hold at most 256 representations and at most 32 MiB of response bodies in total, evicting the least recently used representations first.
 
 A representation SHALL be fresh from the most recent upstream `200` response or successful upstream `304` revalidation for its freshness lifetime, as defined by the upstream freshness hints requirement. Serving a cache hit SHALL NOT extend freshness. The cache SHALL retain a representation for 24 hours after it stops being fresh so that it can be served during transient upstream failures.
 
@@ -38,6 +38,12 @@ A representation SHALL be fresh from the most recent upstream `200` response or 
 - **WHEN** a cached representation is served repeatedly before its freshness ends
 - **THEN** each cache hit SHALL retain the original freshness time
 - **AND** repeated hits SHALL not create a sliding cache window
+
+#### Scenario: Memory cache is bounded by total size
+
+- **WHEN** storing a representation would take the process-local memory cache over 32 MiB of response bodies
+- **THEN** the cache SHALL evict the least recently used representations until it is within the bound
+- **AND** a later request for an evicted URL SHALL be treated as a cache miss
 
 ### Requirement: Revalidate with shared validators and client-specific responses
 
@@ -106,7 +112,7 @@ available, and otherwise the recorded failure status with a `Retry-After` value.
 
 ### Requirement: Expose non-authoritative cache diagnostics
 
-Successful `/feed` responses SHALL expose the cached representation age through the standard `Age` response header, measured from the last upstream `200` or successful `304`. The proxy MAY expose an `X-Sift-Cache` diagnostic header describing whether the response was a cache hit, miss, revalidation or stale representation. A stale representation SHALL include `X-Sift-Retry-After` with the whole seconds until the proxy will next contact the upstream. These headers SHALL not be required for browser refresh correctness.
+Successful `/feed` responses SHALL expose the cached representation age through the standard `Age` response header, measured from the last upstream `200` or successful `304`. The proxy MAY expose an `X-Lidora-Cache` diagnostic header describing whether the response was a cache hit, miss, revalidation or stale representation. A stale representation SHALL include `X-Lidora-Retry-After` with the whole seconds until the proxy will next contact the upstream. These headers SHALL not be required for browser refresh correctness.
 
 #### Scenario: Cache hit reports representation age
 
@@ -117,8 +123,8 @@ Successful `/feed` responses SHALL expose the cached representation age through 
 #### Scenario: Stale representation reports the next upstream attempt
 
 - **WHEN** `/feed` returns a retained representation because the upstream is in cooldown
-- **THEN** the response SHALL include `X-Sift-Cache: stale`
-- **AND** it SHALL include `X-Sift-Retry-After` with the remaining cooldown in seconds
+- **THEN** the response SHALL include `X-Lidora-Cache: stale`
+- **AND** it SHALL include `X-Lidora-Retry-After` with the remaining cooldown in seconds
 
 ### Requirement: Preserve feed proxy and sync boundaries
 

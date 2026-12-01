@@ -89,6 +89,7 @@ interface ItemsPage {
   items: Array<{ seq: number; feed_id: string; guid: string; html: string | null; published_at: number | null }>;
   cursor: number;
   more: boolean;
+  covered?: Array<{ feed_id: string; polled_at: number; next_poll_at: number }>;
 }
 
 async function items(mf: Miniflare, key: string, after = 0): Promise<ItemsPage> {
@@ -204,6 +205,90 @@ describe('server feed polling', () => {
       expect((await items(mf, key, first.cursor)).items).toEqual([]);
       const count = await (await pollDb(mf)).prepare('SELECT COUNT(*) AS n FROM polled_items').first<{ n: number }>();
       expect(count?.n).toBe(1);
+    } finally {
+      await mf.dispose();
+    }
+  });
+
+  it('skips parsing and writes when a feed without validators returns the same body', async () => {
+    const upstream: Upstream = { requests: [], respond: () => new Response(rss([{ guid: 'one' }])) };
+    const mf = await createMf(upstream);
+    try {
+      const key = makeSyncKey('bodyhash');
+      await register(mf, key);
+      await subscribe(mf, key, 'f', 'http://93.184.216.34/hash.xml');
+      await pull(mf, key);
+      await runCron(mf);
+      const db = await pollDb(mf);
+      const first = await db.prepare('SELECT body_hash, next_poll_at FROM polled_feeds').first<{ body_hash: string; next_poll_at: number }>();
+      expect(first?.body_hash).toMatch(/^[0-9a-f]{64}$/);
+
+      await db.prepare('DELETE FROM polled_items').run();
+      await clearFeedCache(mf, 'http://93.184.216.34/hash.xml');
+      await db.prepare('UPDATE polled_feeds SET next_poll_at = 0').run();
+      const before = Date.now();
+      await runCron(mf);
+      expect(feedRequests(upstream, '/hash.xml')).toBe(2);
+      const count = await db.prepare('SELECT COUNT(*) AS n FROM polled_items').first<{ n: number }>();
+      expect(count?.n).toBe(0);
+      const after = await db.prepare('SELECT body_hash, next_poll_at, last_status, failures FROM polled_feeds').first<{
+        body_hash: string; next_poll_at: number; last_status: number; failures: number;
+      }>();
+      expect(after?.body_hash).toBe(first?.body_hash);
+      expect(after?.last_status).toBe(200);
+      expect(after?.failures).toBe(0);
+      expect(after!.next_poll_at).toBeGreaterThanOrEqual(before + 30 * 60_000);
+    } finally {
+      await mf.dispose();
+    }
+  });
+
+  it('parses a changed body and records its hash', async () => {
+    let body = rss([{ guid: 'one' }]);
+    const upstream: Upstream = { requests: [], respond: () => new Response(body) };
+    const mf = await createMf(upstream);
+    try {
+      const key = makeSyncKey('bodychange');
+      await register(mf, key);
+      await subscribe(mf, key, 'f', 'http://93.184.216.34/change.xml');
+      await pull(mf, key);
+      await runCron(mf);
+      const db = await pollDb(mf);
+      const first = await db.prepare('SELECT body_hash FROM polled_feeds').first<{ body_hash: string }>();
+
+      body = rss([{ guid: 'one' }, { guid: 'two' }]);
+      await clearFeedCache(mf, 'http://93.184.216.34/change.xml');
+      await db.prepare('UPDATE polled_feeds SET next_poll_at = 0').run();
+      await runCron(mf);
+      expect((await items(mf, key)).items.map((i) => i.guid).sort()).toEqual(['one', 'two']);
+      const second = await db.prepare('SELECT body_hash FROM polled_feeds').first<{ body_hash: string }>();
+      expect(second?.body_hash).toMatch(/^[0-9a-f]{64}$/);
+      expect(second?.body_hash).not.toBe(first?.body_hash);
+    } finally {
+      await mf.dispose();
+    }
+  });
+
+  it('keeps the recorded hash when a body fails to parse', async () => {
+    let body = rss([{ guid: 'one' }]);
+    const upstream: Upstream = { requests: [], respond: () => new Response(body) };
+    const mf = await createMf(upstream);
+    try {
+      const key = makeSyncKey('badbody');
+      await register(mf, key);
+      await subscribe(mf, key, 'f', 'http://93.184.216.34/bad.xml');
+      await pull(mf, key);
+      await runCron(mf);
+      const db = await pollDb(mf);
+      const first = await db.prepare('SELECT body_hash FROM polled_feeds').first<{ body_hash: string }>();
+
+      body = 'this is not a feed';
+      await clearFeedCache(mf, 'http://93.184.216.34/bad.xml');
+      await db.prepare('UPDATE polled_feeds SET next_poll_at = 0').run();
+      await runCron(mf);
+      const after = await db.prepare('SELECT body_hash, failures FROM polled_feeds').first<{ body_hash: string; failures: number }>();
+      expect(after?.body_hash).toBe(first?.body_hash);
+      expect(after?.failures).toBe(1);
     } finally {
       await mf.dispose();
     }
@@ -431,9 +516,11 @@ describe('server feed polling', () => {
       const first = await items(mf, key);
       expect(first.items).toHaveLength(200);
       expect(first.more).toBe(true);
+      expect(first).not.toHaveProperty('covered');
       const second = await items(mf, key, first.cursor);
       expect(second.items).toHaveLength(100);
       expect(second.more).toBe(false);
+      expect(second.covered?.map((entry) => entry.feed_id).sort()).toEqual(['f0', 'f1', 'f2']);
 
       const all = [...first.items, ...second.items];
       expect(new Set(all.map((i) => i.seq)).size).toBe(300);
@@ -443,6 +530,40 @@ describe('server feed polling', () => {
       await mf.dispose();
     }
   }, 30_000);
+
+  it('reports only feeds the server is polling successfully as covered', async () => {
+    const upstream: Upstream = {
+      requests: [],
+      respond: (url) => url.pathname.endsWith('/broken.xml')
+        ? new Response('nope', { status: 500 })
+        : new Response(rss([{ guid: url.pathname }])),
+    };
+    const mf = await createMf(upstream);
+    try {
+      const key = makeSyncKey('coverage');
+      await register(mf, key);
+      for (const name of ['ok', 'broken', 'deferred', 'overdue']) {
+        await subscribe(mf, key, name, `http://93.184.216.34/${name}.xml`);
+      }
+      await pull(mf, key);
+      const before = Date.now();
+      await runCron(mf);
+      await subscribe(mf, key, 'fresh', 'http://93.184.216.34/fresh.xml');
+      const db = await pollDb(mf);
+      await db.prepare('UPDATE polled_feeds SET last_status = 429 WHERE feed_url = ?').bind('http://93.184.216.34/deferred.xml').run();
+      await db.prepare('UPDATE polled_feeds SET next_poll_at = ? WHERE feed_url = ?')
+        .bind(Date.now() - 2 * 60 * 60_000, 'http://93.184.216.34/overdue.xml').run();
+
+      const page = await items(mf, key);
+      expect(page.more).toBe(false);
+      expect(page.covered?.map((entry) => entry.feed_id)).toEqual(['ok']);
+      const [ok] = page.covered ?? [];
+      expect(ok.polled_at).toBeGreaterThanOrEqual(before);
+      expect(ok.next_poll_at).toBeGreaterThan(ok.polled_at);
+    } finally {
+      await mf.dispose();
+    }
+  });
 
   it('advances the cursor past items for feeds the caller does not follow', async () => {
     const upstream: Upstream = { requests: [], respond: () => new Response(rss([{ guid: 'a' }])) };

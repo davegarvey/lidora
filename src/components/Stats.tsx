@@ -141,7 +141,7 @@ export function Stats() {
                   aria-controls="stats-definitions"
                   onClick={toggleDefinitions}
                 >
-                  <CircleQuestionMark size={15} aria-hidden="true" />
+                  <CircleQuestionMark size={16} aria-hidden="true" />
                   <span>How this works</span>
                 </button>
                 <Show when={definitionsOpen()}>
@@ -158,10 +158,11 @@ export function Stats() {
                       <button
                         class="stats-definitions-close"
                         type="button"
+                        title="Close"
                         aria-label="Close stats explanation"
                         onClick={closeDefinitions}
                       >
-                        <X size={15} aria-hidden="true" />
+                        <X size={16} aria-hidden="true" />
                       </button>
                     </div>
                     <dl>
@@ -271,6 +272,7 @@ export function Stats() {
                                 classList={{ active: isActiveSortColumn(column.column) }}
                                 type="button"
                                 data-sort-column={column.column}
+                                title={sortButtonLabel(column)}
                                 aria-label={sortButtonLabel(column)}
                                 onClick={() => toggleSortColumn(column.column)}
                               >

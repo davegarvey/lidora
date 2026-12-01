@@ -92,6 +92,7 @@ export interface Item {
 export type ItemInput = Item & {
   /** Raw HTML content from the feed (may be the full body or just a summary). */
   html?: string;
+  htmlBaseUrl?: string;
 };
 
 export interface ItemBody {
@@ -100,6 +101,7 @@ export interface ItemBody {
   feedId: string;
   /** Raw HTML content from the feed (may be the full body or just a summary). */
   html?: string;
+  htmlBaseUrl?: string;
   /** Full-text HTML extracted by Readability (cached). Absent until extracted. */
   extractedHtml?: string;
 }
@@ -146,7 +148,7 @@ export function databaseNameForHost(hostname: string): string {
 }
 
 export const DB_NAME = databaseNameForHost(typeof window === 'undefined' ? '' : window.location.hostname);
-export const DB_VERSION = 11;
+export const DB_VERSION = 12;
 
 export const DEFAULT_LEARNED_INTERVAL_MS = 60 * 60 * 1000;
 export const MIN_LEARNED_INTERVAL_MS = 30 * 60 * 1000;
@@ -174,10 +176,13 @@ export interface AppSettings {
   /** @deprecated No longer used. Kept for backward compat with persisted settings. */
   readFilter?: 'unread' | 'all';
   articleReadMode?: 'all' | 'unread';
+  articleOrder?: 'latest' | 'for-you';
+  feedRankingFeedback?: Record<string, 'more' | 'less'>;
   sidebarWidth?: number;
   articleListWidth?: number;
   articleListWidthCustomized?: boolean;
   focusMode?: boolean;
+  automaticallyShowNewArticles?: boolean;
   /** 128-bit sync key as base64url (22 chars). Null = sync not enabled. */
   syncKey?: string | null;
   /** Monotonic server timestamp of the last successful pull. */
@@ -205,10 +210,13 @@ export const DEFAULT_SETTINGS: AppSettings = {
   articleListWidth: ARTICLE_LIST_WIDTH_DEFAULT,
   articleListWidthCustomized: false,
   focusMode: false,
+  automaticallyShowNewArticles: false,
   syncKey: null,
   lastSyncAt: null,
   lastStatsSyncAt: null,
   lastItemsCursor: null,
   serverOffset: null,
   statsSort: DEFAULT_STATS_SORT,
+  articleOrder: 'latest',
+  feedRankingFeedback: {},
 };

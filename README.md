@@ -8,14 +8,17 @@ provides multi-device sync and AI agent integration.
 
 - **Local-only**: subscriptions, items, read/starred state, and lifetime reading statistics live in IndexedDB.
 - **Multi-device sync**: optional D1-backed sync via Cloudflare Workers (pairing-code based), including exact group read-once deduplication and approximate observed volume. You can delete your server-side sync data from Settings → Server data.
-- **Server-side polling**: on Workers, synced subscriptions are polled every 30 minutes, so items published while no device is open still arrive.
+- **Server-side polling**: on Workers, synced subscriptions are polled every 30 minutes, so items published while no device is open still arrive. Synced devices then leave the feeds the server is polling successfully to the server and pull its entries every 15 minutes while in use, rather than fetching each feed themselves.
+- **Refresh while in use**: automatic refreshes pause when the page is hidden or after 5 minutes without input, and catch up on the next interaction.
+- **Quiet library updates**: one neutral header spinner covers fetching, processing and applying updates; refresh buttons and individual feed rows stay still. Background arrivals stay out of the current article order until you choose `Show N new` (or `Show updates`). Turn on **Automatically show new articles** in Appearance to apply them as they arrive; this preference is local to each device. Explicit refreshes and new filters still apply immediately.
 - **AI agent connector**: a remote MCP server with OAuth lets chat and coding agents read subscriptions, statistics and recent articles, and manage subscriptions, after one approval. An OpenAPI document describes the sync API for other tools.
 - **Portable**: export/import subscriptions as OPML, or create a full-library backup for recovery.
 - **Offline**: installable PWA; works offline against cached data.
 - **Deploy anywhere**: local dev, Node/Bun server, Docker, or Cloudflare Workers — all from one codebase.
-- **Unread filter**: switch between Unread and All within the selected feed or tags. The choice is remembered on each device; Starred shows both read and unread saved articles.
+- **Unread filter**: switch between Unread and All within the selected feed or tags, using the toggle in the article list header. The choice is remembered on each device; Starred shows both read and unread saved articles.
+- **Article order**: choose Latest or For you within the current feed and tag filters, using the toggle in the article list header. For you balances recency with recent reading behavior and optional More/Less feedback for a feed; it keeps each feed's articles newest-first. The choice and feedback stay on this device. Thumbs in the river and reading pane steer the feed's ranking, not the individual article.
 - **Full-text**: summary-only feeds get full-text extraction via Readability.
-- **Sanitised articles**: feed and extracted article HTML passes through an allowlist sanitiser (DOMPurify) before it is stored and again before it is displayed. Scripts, styles, forms, event handlers, `javascript:` links and same-origin frames are removed; images, figures, tables, links and media embeds are kept.
+- **Sanitised articles**: feed and extracted article HTML passes through an allowlist sanitiser (DOMPurify) before it is stored and again before it is displayed. Relative images use the feed content's XML base, and remote image sources use the image proxy. The proxy checks file signatures when a host labels an image as generic binary data. Scripts, styles, forms, event handlers, `javascript:` links and same-origin frames are removed; figures, tables, links and media embeds are kept.
 
 Learn more about [Lidora](https://lidora.app/about), including its [privacy policy](https://lidora.app/privacy) and [terms](https://lidora.app/terms).
 
@@ -206,7 +209,7 @@ address; behind a reverse proxy or Docker network address translation, all
 clients then share one budget unless `TRUST_PROXY_HOPS` is set. IPv6 clients
 are keyed by /64 prefix.
 
-`/feed` responses are capped at 2 MiB, `/article` at 5 MiB and `/img` at
+`/feed` responses are capped at 8 MiB, `/article` at 5 MiB and `/img` at
 10 MiB. A larger declared `Content-Length` returns `502`; a larger streamed
 body is aborted at the cap, which the browser sees as a failed request.
 Sync rate limits use Cloudflare's `CF-Connecting-IP`; `X-Forwarded-For` is
@@ -261,8 +264,9 @@ sandboxing `Content-Security-Policy` and `X-Content-Type-Options: nosniff`, so
 proxied content opened directly runs in an opaque origin without scripts and
 cannot read Lidora's storage. Error responses are plain text and never forward
 upstream headers, and `/img` refuses upstream responses that are not
-`image/*`. Response headers identify whether a response came from the
-upstream, a feed cache, a URL cooldown, an origin cooldown, or the local gate.
+`image/*` or a recognized image file served as generic binary data. Response
+headers identify whether a response came from the upstream, a feed cache, a
+URL cooldown, an origin cooldown, or the local gate.
 
 The feed body cache is not part of sync or persistent storage. Cloudflare
 Workers store hashed feed failure keys and hashed origin reservation/cooldown
@@ -287,7 +291,10 @@ were first seen, and polling state is deleted once no group subscribes to
 the URL. `/sync/pull` records when a group was last active, at most once an
 hour, whether or not polling is enabled; polling and account retention both
 use it. Devices fetch these entries with `/sync/items` and keep only entries
-they do not already hold. The full feed URL is stored in `POLL_DB`, including
+they do not already hold. The final page of `/sync/items` also lists the
+caller's feeds whose last poll succeeded and whose next poll is no more than
+an hour overdue; for 45 minutes after that report, a device does not refresh
+those feeds automatically, though manual refresh still fetches them. The full feed URL is stored in `POLL_DB`, including
 any access token embedded in a private-feed URL. `/sync/items` returns entries
 only to accounts that currently subscribe to that exact URL. Enable polling
 only if you are comfortable storing those URLs and feed entries on the server.

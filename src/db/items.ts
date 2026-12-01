@@ -34,7 +34,14 @@ export async function insertOrUpdateItem(item: ItemInput): Promise<void> {
 
 export async function bulkUpsertItems(inputs: ItemInput[], options: { insertOnly?: boolean } = {}): Promise<string[]> {
   if (inputs.length === 0) return [];
-  inputs = inputs.map((input) => (input.html ? { ...input, html: sanitiseArticleHtml(input.html) } : input));
+  const sanitized: ItemInput[] = [];
+  for (let offset = 0; offset < inputs.length; offset += 24) {
+    sanitized.push(...inputs.slice(offset, offset + 24).map((input) => (
+      input.html ? { ...input, html: sanitiseArticleHtml(input.html) } : input
+    )));
+    if (offset + 24 < inputs.length) await new Promise<void>((resolve) => setTimeout(resolve, 0));
+  }
+  inputs = sanitized;
   const db = await getDb();
   const feedId = inputs[0].feedId;
 
@@ -72,7 +79,7 @@ export async function bulkUpsertItems(inputs: ItemInput[], options: { insertOnly
     return stats;
   };
 
-  for (const { html, ...item } of inputs) {
+  for (const { html, htmlBaseUrl, ...item } of inputs) {
     const existing = existingByKey.get(item.id);
     if (existing) {
       if (options.insertOnly) {
@@ -81,7 +88,12 @@ export async function bulkUpsertItems(inputs: ItemInput[], options: { insertOnly
       }
       const merged = { ...mergeItem(existing, item), lastSeenAt };
       await itemsStore.put(merged);
-      if (html) await bodiesStore.put({ id: item.id, feedId: item.feedId, html } satisfies ItemBody);
+      if (html) await bodiesStore.put({
+        id: item.id,
+        feedId: item.feedId,
+        html,
+        ...(htmlBaseUrl ? { htmlBaseUrl } : {}),
+      } satisfies ItemBody);
       const flag = flagByKey.get(item.id);
       await flagsStore.put({
         id: item.id,
@@ -103,7 +115,12 @@ export async function bulkUpsertItems(inputs: ItemInput[], options: { insertOnly
         read: existingFlag ? existingFlag.read : readToFlag(item.read),
         starred: existingFlag ? existingFlag.starred : starToFlag(item.starred),
       });
-      if (html) await bodiesStore.put({ id: item.id, feedId: item.feedId, html } satisfies ItemBody);
+      if (html) await bodiesStore.put({
+        id: item.id,
+        feedId: item.feedId,
+        html,
+        ...(htmlBaseUrl ? { htmlBaseUrl } : {}),
+      } satisfies ItemBody);
       existingByKey.set(item.id, stored);
       const stats = await getStats(item.feedId);
       stats.totalSeen += 1;
@@ -124,6 +141,15 @@ export async function bulkUpsertItems(inputs: ItemInput[], options: { insertOnly
 export async function getItem(id: string): Promise<Item | undefined> {
   const db = await getDb();
   return db.get('items', id);
+}
+
+export async function getExistingItemIds(ids: readonly string[]): Promise<Set<string>> {
+  if (ids.length === 0) return new Set();
+  const db = await getDb();
+  const tx = db.transaction('items', 'readonly');
+  const keys = await Promise.all(ids.map((id) => tx.store.getKey(id)));
+  await tx.done;
+  return new Set(keys.filter((key): key is string => typeof key === 'string'));
 }
 
 export async function getItemBody(id: string): Promise<ItemBody | undefined> {
@@ -339,4 +365,39 @@ export async function listSelectedItems(options: {
     cursor = await cursor.continue();
   }
   return { items, hasStoredItems };
+}
+
+export async function listForYouCandidates(options: {
+  feedIds: ReadonlySet<string>;
+  unreadOnly: boolean;
+  starredOnly: boolean;
+  limit?: number;
+}): Promise<{ items: Item[]; hasStoredItems: boolean }> {
+  const limit = options.limit ?? 500;
+  const perFeedLimit = Math.max(1, Math.min(limit, Math.ceil((limit * 2) / Math.max(1, options.feedIds.size))));
+  const results = await Promise.all([...options.feedIds].map(async (feedId) => {
+    const db = await getDb();
+    const tx = db.transaction('items', 'readonly');
+    const index = tx.store.index('by-feed-published');
+    const range = IDBKeyRange.bound([feedId, -Infinity], [feedId, Infinity]);
+    const [hasStoredItems, items] = await Promise.all([
+      index.getKey(range).then((key) => key !== undefined),
+      (async () => {
+        const matches: Item[] = [];
+        let cursor = await index.openCursor(range, 'prev');
+        while (cursor && matches.length < perFeedLimit) {
+          const item = cursor.value;
+          if ((!options.unreadOnly || !item.read) && (!options.starredOnly || item.starred)) matches.push(item);
+          cursor = await cursor.continue();
+        }
+        return matches;
+      })(),
+    ]);
+    await tx.done;
+    return { hasStoredItems, items };
+  }));
+  return {
+    items: results.flatMap((result) => result.items),
+    hasStoredItems: results.some((result) => result.hasStoredItems),
+  };
 }

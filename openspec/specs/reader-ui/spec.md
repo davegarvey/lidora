@@ -41,25 +41,6 @@ When no items match the current view, the river SHALL display a contextual empty
 - **AND** no feed fetch is in progress
 - **THEN** the river SHALL retain the existing subscription, empty-scope or failure feedback appropriate to the current selection
 
-### Requirement: Per-feed fetching indicator in sidebar
-
-The sidebar SHALL indicate when a specific feed is currently being fetched. A small animated spinner SHALL be displayed next to the feed's title while the fetch is in flight. The spinner SHALL be removed when the fetch completes (whether success or error).
-
-#### Scenario: Feed fetch in progress
-
-- **WHEN** a feed subscription is being fetched
-- **THEN** a small rotating spinner icon SHALL appear next to that feed's title in the sidebar
-
-#### Scenario: Feed fetch completes
-
-- **WHEN** the feed fetch completes (success or error)
-- **THEN** the spinner SHALL be removed from that feed's sidebar entry
-
-#### Scenario: Multiple feeds being fetched simultaneously
-
-- **WHEN** multiple feeds are being fetched concurrently
-- **THEN** each feed SHALL independently display its spinner while its own fetch is in flight
-
 ### Requirement: Items appear immediately after subscribe fetch
 
 After a user subscribes to a feed, the items SHALL appear in the river as soon as the initial fetch completes, without waiting for the periodic polling interval.
@@ -162,25 +143,6 @@ Reading view SHALL keep a back button as the leftmost element of the top chrome 
 - **WHEN** the viewport is too narrow to show the article list and reader as separate panes
 - **THEN** the single-column reading view displays a back button in the top-left chrome
 
-### Requirement: Help CTA is desktop-only
-
-The keyboard-shortcuts help button in reading view SHALL be visible only on desktop viewports and SHALL NOT be displayed on mobile (≤768px) or on touch devices with coarse pointers at mobile widths.
-
-#### Scenario: Help visible on desktop
-
-- **WHEN** the user is in reading view on a viewport >768px
-- **THEN** the help button is visible and opens the shortcuts overlay
-
-#### Scenario: Help hidden on mobile
-
-- **WHEN** the user is in reading view on a viewport ≤768px
-- **THEN** the help button SHALL NOT be displayed, regardless of pointer type
-
-#### Scenario: Help remains accessible via keyboard on desktop
-
-- **WHEN** the user presses `?` in reading view on desktop
-- **THEN** the shortcuts overlay opens as before
-
 ### Requirement: Mobile swipe navigation between articles
 
 On touch devices, a horizontal swipe in the reading view SHALL navigate between articles: swipe left → next article, swipe right → prev article. The gesture SHALL NOT engage from vertical scrolling (dead zone before any visual shift, axis lock that bails when vertical motion dominates), SHALL NOT capture gestures starting in the screen-edge zones reserved for the browser's native back/forward swipe, SHALL NOT capture touches that begin on interactive or horizontally scrollable elements, and SHALL require the swipe to cross a commit threshold — otherwise the view snaps back without navigating.
@@ -247,15 +209,26 @@ On touch devices, the river swipe-to-reveal gesture SHALL NOT engage as a result
 
 ### Requirement: Zero-feed welcome state
 
-When the user has no subscriptions and the river has no items, the river SHALL show a welcome that explains Sift briefly and states that the local library stays in the browser without an account. It SHALL offer actions to add a feed, subscribe to the curated sample feeds, open Settings for OPML import and open Settings to pair a device. It SHALL link to About. Existing readers with subscriptions SHALL never see this welcome state.
+When the user has no subscriptions and the river has no items, the river SHALL show a welcome that explains Lidora briefly and states that the local library stays in the browser without an account. It SHALL offer three actions: add a feed, subscribe to the curated sample feeds and open Settings for OPML import. Each action SHALL be a row with an icon and label; on desktop each row SHALL also carry a short note saying when the action applies. Only the add-feed action SHALL use the accent colour. Below the actions, a single line for readers who already use Lidora in another browser SHALL open Settings to pair a device. The welcome SHALL link to About. It SHALL fill the river: on desktop it SHALL be a left-aligned column centred in the river, and on mobile its action rows SHALL sit at the bottom of the screen. Existing readers with subscriptions SHALL never see this welcome state.
 
 #### Scenario: Fresh install
 
 - **WHEN** IndexedDB has no subscribed feeds and the app has hydrated
-- **THEN** the river SHALL show the Sift welcome and the four actions
+- **THEN** the river SHALL show the Lidora welcome and the three actions and the pairing line
 - **AND** activating Add a feed SHALL open the add-feed modal
 - **AND** activating Try sample feeds SHALL subscribe to the curated feeds as ordinary removable subscriptions
 - **AND** the About link SHALL open `/about`
+
+#### Scenario: Desktop layout
+
+- **WHEN** the welcome is shown on a desktop-width viewport
+- **THEN** it SHALL be vertically centred in the river rather than placed at its top
+- **AND** each action row SHALL show a note saying when the action applies
+
+#### Scenario: Mobile layout
+
+- **WHEN** the welcome is shown on a mobile-width viewport
+- **THEN** the headline SHALL sit near the top of the river and the action rows near the bottom
 
 #### Scenario: Reader already has subscriptions
 
@@ -264,5 +237,31 @@ When the user has no subscriptions and the river has no items, the river SHALL s
 
 #### Scenario: OPML import or device pairing
 
-- **WHEN** the visitor chooses Import OPML or Pair a device
+- **WHEN** the visitor chooses Import OPML or the pairing line
 - **THEN** Settings SHALL open with the relevant subscription or sync controls available
+
+### Requirement: Reading star is neutral until starred
+The star button in the reading chrome and the mobile bottom action bar SHALL use the neutral icon colour when the article is not starred and the Mauve accent when it is starred. Its Mauve hover wash SHALL apply only when the article is starred.
+
+#### Scenario: Unstarred article
+- **WHEN** the open article is not starred
+- **THEN** the star button SHALL use the same neutral colour as the neighbouring action buttons
+
+#### Scenario: Starred article
+- **WHEN** the open article is starred
+- **THEN** the star button SHALL use the Mauve accent and a filled star icon
+
+### Requirement: Identify feeds removed by their publisher
+
+When a feed request receives HTTP 410, the reader SHALL mark the feed as removed, SHALL NOT retry it automatically, and SHALL identify its removed state to the user. The feed editor SHALL explain that the publisher returned HTTP 410 and provide an unsubscribe action. Changing the feed URL SHALL clear the removed state.
+
+#### Scenario: Feed returns 410
+- **WHEN** an upstream feed returns HTTP 410
+- **THEN** the reader SHALL show that the publisher removed the feed
+- **AND** automatic refresh SHALL stop until the URL changes or the user unsubscribes
+- **AND** the feed editor SHALL offer unsubscribe
+
+#### Scenario: Removed feed gets a new URL
+- **WHEN** the user changes the URL of a feed marked removed
+- **THEN** the removed state SHALL clear
+- **AND** refresh SHALL resume for the new URL

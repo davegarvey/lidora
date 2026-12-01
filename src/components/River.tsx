@@ -1,15 +1,18 @@
-import { For, Show, createSignal, createMemo, createEffect, onCleanup } from 'solid-js';
+import { For, Show, Switch, Match, createSignal, createMemo, createEffect, onCleanup } from 'solid-js';
 import { useApp } from '../state';
 import { refreshTargetForSelection } from '../feeds/scope';
 import type { Item } from '../db/types';
 import { getDbStatus, onDbStatusChange } from '../db/open';
 import { relativeTime } from '../util/time';
-import { Star, CircleCheck } from 'lucide-solid';
+import { Star, CircleCheck, ThumbsDown, ThumbsUp, Plus, Sparkles, FileUp } from 'lucide-solid';
 import { CircleIcon, CircleCheckIcon } from './Icons';
+import { RiverHeader } from './RiverHeader';
+import { riverListState, sameRiverListState, type RiverListState } from './river-state';
 
 export function River() {
   const ctx = useApp();
   let containerRef: HTMLDivElement | undefined;
+  const [scrolled, setScrolled] = createSignal(false);
 
   const visibleItems = ctx.items;
 
@@ -141,14 +144,14 @@ export function River() {
   // transition fires when `hydrated` flips even if the (empty) list identity
   // stays the same — an inline expression in <For fallback> only re-evaluates
   // when the list changes and would stick on "Loading…" for an empty boot.
-  const listState = createMemo<'loading' | 'empty' | 'items'>(() => {
-    if (visibleItems().length > 0) return 'items';
-    if (!ctx.hydrated()) return 'loading';
-    if (ctx.feeds().length === 0) return 'empty';
-    const fetching = ctx.fetchingFeeds();
-    const scope = refreshTargetForSelection(ctx.feeds(), ctx.state.riverScope, ctx.state.activeTags);
-    return [...scope].some((id) => fetching.has(id)) ? 'loading' : 'empty';
-  });
+  const listState = createMemo<RiverListState>(() => riverListState({
+    itemCount: visibleItems().length,
+    hydrated: ctx.hydrated(),
+    feeds: ctx.feeds(),
+    scope: refreshTargetForSelection(ctx.feeds(), ctx.state.riverScope, ctx.state.activeTags),
+    fetching: ctx.fetchingFeeds(),
+    feedErrors: ctx.feedErrors(),
+  }), { kind: 'loading' }, { equals: sameRiverListState });
   const [dbStatus, setDbStatus] = createSignal(getDbStatus());
   onCleanup(onDbStatusChange(() => setDbStatus(getDbStatus())));
   const loadingMessage = () => {
@@ -161,9 +164,22 @@ export function River() {
   };
 
   return (
-    <main class="river" id="article-list" ref={containerRef} onMouseLeave={() => ctx.setState({ focusedIndex: -1 })} onMouseMove={() => { mouseMoved = true; lastMouseMoveTime = performance.now(); }}>
+    <main class="river" id="article-list" ref={containerRef} onScroll={(e) => setScrolled(e.currentTarget.scrollTop > 0)} onMouseLeave={() => ctx.setState({ focusedIndex: -1 })} onMouseMove={() => { mouseMoved = true; lastMouseMoveTime = performance.now(); }}>
+      <RiverHeader scrolled={scrolled()} />
       <div class="river-inner">
-        <Show when={listState() === 'items'} fallback={listState() === 'loading' ? <LoadingMessage message={loadingMessage()} /> : <EmptyState />}>
+        <Show when={listState().kind === 'items'} fallback={
+          <Switch fallback={<EmptyState />}>
+            <Match when={listState().kind === 'loading'}>
+              <LoadingMessage message={loadingMessage()} />
+            </Match>
+            <Match when={asState(listState(), 'fetching-new')}>
+              {(state) => <LoadingMessage message={state().message} />}
+            </Match>
+            <Match when={asState(listState(), 'first-fetch-failed')}>
+              {(state) => <FirstFetchFailed feedId={state().feedId} feedTitle={state().feedTitle} error={state().error} />}
+            </Match>
+          </Switch>
+        }>
           <For each={visibleItems()}>
             {(item, idx) => (
             <div class="swipe-container">
@@ -204,6 +220,32 @@ export function River() {
                 </div>
                 <div class="actions">
                   <button
+                    class="action-btn ranking-feedback"
+                    title={`More from ${ctx.feedMap().get(item.feedId)?.title ?? 'this feed'}`}
+                    onPointerDown={(e) => e.stopPropagation()}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      void ctx.setFeedRankingFeedback(item.feedId, 'more');
+                    }}
+                    aria-label={`More from ${ctx.feedMap().get(item.feedId)?.title ?? 'this feed'}`}
+                    aria-pressed={ctx.settings().feedRankingFeedback?.[item.feedId] === 'more'}
+                  >
+                    <ThumbsUp size={16} />
+                  </button>
+                  <button
+                    class="action-btn ranking-feedback"
+                    title={`Less from ${ctx.feedMap().get(item.feedId)?.title ?? 'this feed'}`}
+                    onPointerDown={(e) => e.stopPropagation()}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      void ctx.setFeedRankingFeedback(item.feedId, 'less');
+                    }}
+                    aria-label={`Less from ${ctx.feedMap().get(item.feedId)?.title ?? 'this feed'}`}
+                    aria-pressed={ctx.settings().feedRankingFeedback?.[item.feedId] === 'less'}
+                  >
+                    <ThumbsDown size={16} />
+                  </button>
+                  <button
                     class="action-btn read-toggle"
                     title={item.read ? 'Mark unread' : 'Mark read'}
                     onPointerDown={(e) => e.stopPropagation()}
@@ -226,7 +268,7 @@ export function River() {
                     }}
                     aria-label={item.starred ? 'Unstar' : 'Star'}
                   >
-                    <Star size={14} fill={item.starred ? 'currentColor' : 'none'} />
+                    <Star size={16} fill={item.starred ? 'currentColor' : 'none'} />
                   </button>
                 </div>
               </article>
@@ -236,6 +278,28 @@ export function River() {
         </Show>
       </div>
     </main>
+  );
+}
+
+function asState<K extends RiverListState['kind']>(state: RiverListState, kind: K): Extract<RiverListState, { kind: K }> | false {
+  return state.kind === kind ? (state as Extract<RiverListState, { kind: K }>) : false;
+}
+
+function FirstFetchFailed(props: { feedId: string; feedTitle: string; error: string }) {
+  const ctx = useApp();
+  return (
+    <div class="empty-state">
+      <div class="headline">Couldn’t fetch {props.feedTitle}</div>
+      <p class="detail">{props.error}</p>
+      <button
+        class="btn subtle"
+        disabled={ctx.fetching() > 0}
+        aria-busy={ctx.fetching() > 0}
+        onClick={() => void ctx.retryFeed(props.feedId)}
+      >
+        {ctx.fetching() > 0 ? 'Checking…' : 'Try again'}
+      </button>
+    </div>
   );
 }
 
@@ -283,25 +347,43 @@ function EmptyState() {
       }
     };
     return (
-      <div class="empty-state">
-        <div class="headline">Welcome to Lidora</div>
-        <p class="welcome-copy">Follow the websites you like and read their new posts in one place. Everything stays in this browser; no account needed.</p>
-        <div class="welcome-actions">
-        <button type="button" class="primary-cta" onClick={() => ctx.openModal({ kind: 'add-feed' })}>
-          Add your first feed
-        </button>
-        <button type="button" class="secondary-cta" disabled={addingSamples()} onClick={() => void addSampleFeeds()}>
-          {addingSamples() ? 'Adding feeds…' : 'Try sample feeds'}
-        </button>
-        <button type="button" class="secondary-cta" onClick={() => ctx.openSettings('subscriptions')}>
-          Import OPML
-        </button>
-        <button type="button" class="secondary-cta" onClick={() => ctx.openSettings('devices')}>
-          Pair a device
-        </button>
+      <div class="empty-state welcome">
+        <div class="welcome-intro">
+          <h1 class="welcome-title">A quiet place to read the web</h1>
+          <p class="welcome-copy">Follow any site with a feed and read its new posts in one place. Your subscriptions stay in this browser; no account needed.</p>
         </div>
-        <Show when={sampleError()}><p class="welcome-copy" role="status">A sample feed could not be added. Try again or add a feed manually.</p></Show>
-        <a class="welcome-about" href="/about">About Lidora</a>
+        <div class="welcome-start">
+          <ul class="welcome-actions">
+            <li>
+              <button type="button" class="welcome-action primary" onClick={() => ctx.openModal({ kind: 'add-feed' })}>
+                <Plus size={16} />
+                <span class="welcome-action-label">Add a feed</span>
+                <span class="welcome-action-note">Paste a site’s address</span>
+              </button>
+            </li>
+            <li>
+              <button type="button" class="welcome-action" aria-busy={addingSamples()} onClick={() => void addSampleFeeds()}>
+                <Sparkles size={16} />
+                <span class="welcome-action-label">{addingSamples() ? 'Adding sample feeds…' : 'Try sample feeds'}</span>
+                <span class="welcome-action-note">Mozilla Hacks and NASA</span>
+              </button>
+            </li>
+            <li>
+              <button type="button" class="welcome-action" onClick={() => ctx.openSettings('subscriptions')}>
+                <FileUp size={16} />
+                <span class="welcome-action-label">Import OPML</span>
+                <span class="welcome-action-note">From another reader</span>
+              </button>
+            </li>
+          </ul>
+          <Show when={sampleError()}><p class="welcome-error" role="status">A sample feed could not be added. Try again or add a feed manually.</p></Show>
+          <p class="welcome-pair">
+            Already use Lidora in another browser? <button type="button" class="welcome-link" onClick={() => ctx.openSettings('devices')}>Pair this one</button>
+          </p>
+          <p class="welcome-footer">
+            Works offline · Full articles · Optional sync · <a href="/about">About Lidora</a>
+          </p>
+        </div>
       </div>
     );
   }
@@ -319,13 +401,14 @@ function EmptyState() {
     <Show when={caughtUp()} fallback={
     <div class="empty-state">
       <div class="headline">No items yet.</div>
-      <a
-        class="link"
-        href="/"
-        onClick={(e) => { e.preventDefault(); void ctx.refreshSelected(); }}
+      <button
+        class="btn subtle"
+        disabled={ctx.fetching() > 0}
+        aria-busy={ctx.fetching() > 0}
+        onClick={() => void ctx.refreshSelected()}
       >
-        Check for new items
-      </a>
+        {ctx.fetching() > 0 ? 'Checking…' : 'Check for new items'}
+      </button>
     </div>}>
       <div class="empty-state">
         <div class="headline">You’re caught up</div>

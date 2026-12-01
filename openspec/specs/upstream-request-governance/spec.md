@@ -1,7 +1,7 @@
 # upstream-request-governance Specification
 
 ## Purpose
-This capability limits unnecessary upstream traffic across Sift's refresh scheduler and proxy fetch paths, and makes rate-limit and challenge responses diagnosable without persisting feed URLs or content.
+This capability limits unnecessary upstream traffic across Lidora's refresh scheduler and proxy fetch paths, and makes rate-limit and challenge responses diagnosable without persisting feed URLs or content.
 
 ## Requirements
 
@@ -23,7 +23,7 @@ The browser refresh scheduler SHALL calculate a feed's learned cadence using onl
 
 ### Requirement: Stagger automatic refreshes
 
-The scheduler SHALL distribute automatic feed refreshes over time using a stable per-feed jitter. Jitter SHALL NOT cause a feed to be refreshed before its learned interval has elapsed. Startup recovery SHALL not begin every due feed at the same instant.
+The scheduler SHALL distribute automatic feed refreshes over time using a stable per-feed jitter. Jitter SHALL NOT cause a feed to be refreshed before its learned interval has elapsed. Startup recovery SHALL not begin every due feed at the same instant. A feed that has never been fetched and has no pending retry SHALL be due immediately, without jitter.
 
 #### Scenario: Several feeds become due together
 
@@ -31,11 +31,16 @@ The scheduler SHALL distribute automatic feed refreshes over time using a stable
 - **THEN** their automatic requests SHALL be spread across the configured jitter window
 - **AND** each feed SHALL remain no earlier than its learned interval
 
-### Requirement: Govern every Sift upstream request by origin
+#### Scenario: Feed never fetched
 
-Every upstream HTTP request initiated by Sift through feed, article, image, discovery, and MCP functionality SHALL use the same origin-scoped request policy. The policy key SHALL consist of the normalized scheme, hostname, and effective port, independent of path and query. Every redirect destination SHALL pass through the policy for its destination origin.
+- **WHEN** the scheduler evaluates a feed with no last-fetched time and no pending retry
+- **THEN** the feed SHALL be due at once, regardless of its jitter
 
-The policy SHALL enforce a configured minimum spacing between request starts across the Worker deployment and a bounded in-flight request limit within each runtime. Concurrent requests for the same complete URL SHALL be coalesced where their request semantics match. If a request cannot obtain a slot within the configured queue bound, Sift SHALL return a local `429` response with `Retry-After` and SHALL not contact the upstream origin.
+### Requirement: Govern every Lidora upstream request by origin
+
+Every upstream HTTP request initiated by Lidora through feed, article, image, discovery, and MCP functionality SHALL use the same origin-scoped request policy. The policy key SHALL consist of the normalized scheme, hostname, and effective port, independent of path and query. Every redirect destination SHALL pass through the policy for its destination origin.
+
+The policy SHALL enforce a configured minimum spacing between request starts across the Worker deployment and a bounded in-flight request limit within each runtime. Concurrent requests for the same complete URL SHALL be coalesced where their request semantics match. If a request cannot obtain a slot within the configured queue bound, Lidora SHALL return a local `429` response with `Retry-After` and SHALL not contact the upstream origin.
 
 #### Scenario: Different feed paths share one origin budget
 
@@ -51,21 +56,21 @@ The policy SHALL enforce a configured minimum spacing between request starts acr
 #### Scenario: Origin queue is full
 
 - **WHEN** an upstream request cannot obtain an origin slot within the configured queue bound
-- **THEN** Sift SHALL return a local `429` response with `Retry-After` and request-source diagnostics
-- **AND** Sift SHALL not send that request upstream
+- **THEN** Lidora SHALL return a local `429` response with `Retry-After` and request-source diagnostics
+- **AND** Lidora SHALL not send that request upstream
 
 ### Requirement: Honor origin retry delays across statuses
 
-Sift SHALL parse and preserve valid `Retry-After` values on upstream and locally generated cooldown responses for every status subject to cooldown. The browser SHALL persist the returned retry time for feed failures and SHALL not let manual refresh bypass an active server cooldown. A valid upstream delay SHALL not be shortened by a Sift retry cap.
+Lidora SHALL parse and preserve valid `Retry-After` values on upstream and locally generated cooldown responses for every status subject to cooldown. The browser SHALL persist the returned retry time for feed failures and SHALL not let manual refresh bypass an active server cooldown. A valid upstream delay SHALL not be shortened by a Lidora retry cap.
 
-When Sift establishes a cooldown because an upstream response omitted `Retry-After`, the proxy SHALL return a `Retry-After` value for the effective Sift cooldown on the initial failure and subsequent cooldown responses.
+When Lidora establishes a cooldown because an upstream response omitted `Retry-After`, the proxy SHALL return a `Retry-After` value for the effective Lidora cooldown on the initial failure and subsequent cooldown responses.
 
-Upstream `429` and `419` responses SHALL activate an origin-wide cooldown across all Sift upstream fetch paths. A `419` without a valid `Retry-After` SHALL use progressive backoff beginning at no less than six hours and increasing after repeated challenge responses, capped at 24 hours. A `429` without a valid `Retry-After` SHALL use the configured origin fallback delay. Jitter MAY extend a valid delay but SHALL not cause an earlier retry.
+Upstream `429` and `419` responses SHALL activate an origin-wide cooldown across all Lidora upstream fetch paths. A `419` without a valid `Retry-After` SHALL use progressive backoff beginning at no less than six hours and increasing after repeated challenge responses, capped at 24 hours. A `429` without a valid `Retry-After` SHALL use the configured origin fallback delay. Jitter MAY extend a valid delay but SHALL not cause an earlier retry.
 
 #### Scenario: 419 includes Retry-After
 
 - **WHEN** an upstream request returns `419` with a valid `Retry-After`
-- **THEN** Sift SHALL suppress requests to that origin across feed, article, image, discovery, and MCP paths until at least that time
+- **THEN** Lidora SHALL suppress requests to that origin across feed, article, image, discovery, and MCP paths until at least that time
 - **AND** manual refresh SHALL not contact the origin during the cooldown
 
 #### Scenario: Repeated 419 has no Retry-After
@@ -77,28 +82,28 @@ Upstream `429` and `419` responses SHALL activate an origin-wide cooldown across
 #### Scenario: Initial 419 has no Retry-After
 
 - **WHEN** an upstream returns `419` without a valid `Retry-After`
-- **THEN** Sift SHALL establish the configured progressive cooldown
+- **THEN** Lidora SHALL establish the configured progressive cooldown
 - **AND** the initial proxy response SHALL include a `Retry-After` for that cooldown
 
 #### Scenario: 429 delay is honored by the client
 
-- **WHEN** an upstream or Sift-generated cooldown response returns `429` with `Retry-After`
+- **WHEN** an upstream or Lidora-generated cooldown response returns `429` with `Retry-After`
 - **THEN** the browser SHALL persist that retry time
 - **AND** background and manual feed refreshes SHALL not retry before it
 
 ### Requirement: Do not cache upstream failures
 
-Proxy responses for upstream or Sift-generated failures SHALL include `Cache-Control: no-store`. Successful response caching SHALL remain separate from failure cooldown storage. The `/img` route SHALL apply long-lived immutable cache headers only to successful responses.
+Proxy responses for upstream or Lidora-generated failures SHALL include `Cache-Control: no-store`. Successful response caching SHALL remain separate from failure cooldown storage. The `/img` route SHALL apply long-lived immutable cache headers only to successful responses.
 
 #### Scenario: Image origin returns a rate limit
 
 - **WHEN** an image upstream returns a non-success response such as `429` or `419`
-- **THEN** the Sift image response SHALL not be stored as a long-lived immutable response
+- **THEN** the Lidora image response SHALL not be stored as a long-lived immutable response
 - **AND** the response SHALL include `Cache-Control: no-store`
 
 #### Scenario: Feed cooldown is active
 
-- **WHEN** Sift returns a cached cooldown response for a feed URL
+- **WHEN** Lidora returns a cached cooldown response for a feed URL
 - **THEN** browser or intermediary caching SHALL not outlive or bypass the server cooldown state
 
 ### Requirement: Expose privacy-safe upstream diagnostics
@@ -115,7 +120,7 @@ Proxy error responses SHALL distinguish an upstream response from a URL cooldown
 
 - **WHEN** a request is rejected because an origin cooldown is active
 - **THEN** the response SHALL identify the origin-cooldown outcome and include the remaining `Retry-After`
-- **AND** the diagnostic SHALL distinguish the Sift response from a new upstream response
+- **AND** the diagnostic SHALL distinguish the Lidora response from a new upstream response
 
 ### Requirement: Apply client limits before origin governance
 
@@ -135,4 +140,40 @@ The same-site check and the per-client limit for `/feed`, `/article` and `/img` 
 #### Scenario: Local rejections are distinguishable
 
 - **WHEN** a proxy request is rejected by the same-site check or the per-client limit
-- **THEN** `X-Sift-Request-Source` SHALL be `same-site-check` or `client-limit`, distinct from `local-gate`, `origin-cooldown` and `url-cooldown`
+- **THEN** `X-Lidora-Request-Source` SHALL be `same-site-check` or `client-limit`, distinct from `local-gate`, `origin-cooldown` and `url-cooldown`
+
+### Requirement: Identify feed requests without disclosing audience size
+
+Lidora upstream requests SHALL use one descriptive User-Agent whose version matches the application package version and whose information URL points to the public About page. The User-Agent SHALL NOT include subscriber counts or other audience-size estimates, and the application SHALL NOT offer a setting to enable them, because those counts disclose reader activity to feed publishers.
+
+#### Scenario: Feed request identifies Lidora
+- **WHEN** Lidora makes an upstream request
+- **THEN** its User-Agent SHALL identify Lidora with the current package version and About URL
+
+#### Scenario: Subscriber count is not exposed
+- **WHEN** Lidora fetches a feed followed by synced accounts
+- **THEN** the User-Agent SHALL NOT include the number of accounts following that URL
+
+### Requirement: Expose permanent feed redirect destinations
+
+When a feed request follows a 301 or 308 redirect, the proxy SHALL expose the validated final URL with the successful feed response. Every redirect destination SHALL continue to pass the existing upstream target validation.
+
+#### Scenario: Unsafe permanent redirect
+- **WHEN** a permanent redirect points to a URL that fails upstream target validation
+- **THEN** Lidora SHALL reject the redirect and SHALL NOT expose or store that destination
+
+### Requirement: Confirm permanent redirects before changing subscriptions
+
+A local subscription URL SHALL change only after two independent upstream fetches report the same final URL through a chain containing 301 or 308. Cache hits SHALL NOT count as independent observations. Temporary redirects SHALL NOT change a subscription URL.
+
+#### Scenario: Repeated permanent redirect
+- **WHEN** two independent feed fetches for the same subscription follow 301 or 308 responses to the same validated final URL
+- **THEN** the local subscription SHALL adopt that URL while retaining its stable feed ID
+
+#### Scenario: Cached response does not confirm a redirect
+- **WHEN** a feed response with redirect metadata is served from cache
+- **THEN** the response SHALL NOT count as a new redirect observation
+
+#### Scenario: Temporary redirect
+- **WHEN** a feed fetch follows only temporary redirects
+- **THEN** the subscription URL SHALL remain unchanged

@@ -2,7 +2,7 @@ import { createSignal } from 'solid-js';
 import { getFeed, listFeeds, updateFeed, upsertFeed } from '../db/feeds';
 import { bulkUpsertItems } from '../db/items';
 import { fetchFeed, type FeedSourceStatus } from './fetch';
-import { parseFeed, parsedToItems } from './parse';
+import { parseFeedResponsive, parsedToItems } from './parse';
 import type { RefreshTarget } from './scope';
 import type { Feed, FeedRefreshError } from '../db/types';
 import {
@@ -16,8 +16,10 @@ import { ensureFeedStats, getFeedStats } from '../db/stats';
 import { adoptFeedUrl } from './service';
 import { enqueueStatsIfSync } from '../sync/queue';
 import { runStorageRetention } from '../db/storage-retention';
+import { isServerCovered } from '../sync/coverage';
 
 const TICK_MS = 5 * 60 * 1000;
+const RATE_LIMIT_STATUSES = new Set([419, 429]);
 const QUIET_FAILURE_WINDOW_MS = 24 * 60 * 60 * 1000;
 const TRANSIENT_FAILURE_STATUSES = new Set([0, 408, 419, 425, 429]);
 const FEED_JITTER_WINDOW_MS = 15 * 60 * 1000;
@@ -30,10 +32,30 @@ const feedRefreshes = new Map<string, Promise<void>>();
 let tickTimer: ReturnType<typeof setInterval> | null = null;
 let dueTimer: ReturnType<typeof setTimeout> | null = null;
 let schedulerEpoch: number | null = null;
-let onRefresh: (() => void) | null = null;
+let onRefresh: (() => void | Promise<void>) | null = null;
+let onLibraryActivity: ((active: boolean) => void) | null = null;
+let onScheduledSync: (() => Promise<void>) | null = null;
 
-export function setOnRefresh(fn: (() => void) | null): void {
+export function setOnRefresh(fn: (() => void | Promise<void>) | null): void {
   onRefresh = fn;
+}
+
+export function setOnLibraryActivity(fn: ((active: boolean) => void) | null): void {
+  onLibraryActivity = fn;
+}
+
+export function setOnScheduledSync(fn: (() => Promise<void>) | null): void {
+  onScheduledSync = fn;
+}
+
+function automaticWorkPaused(): boolean {
+  return document.visibilityState === 'hidden' || isIdle();
+}
+
+async function runScheduledTick(): Promise<void> {
+  if (automaticWorkPaused()) return;
+  await onScheduledSync?.().catch(() => undefined);
+  await refreshStaleFeeds();
 }
 
 export function startScheduler(): void {
@@ -41,8 +63,7 @@ export function startScheduler(): void {
   schedulerEpoch = Date.now();
   void refreshStaleFeeds();
   tickTimer = setInterval(() => {
-    if (document.visibilityState === 'hidden') return;
-    void refreshStaleFeeds();
+    void runScheduledTick();
   }, TICK_MS);
   void scheduleAutomaticRun();
 }
@@ -65,27 +86,46 @@ export const fetchingState = {
 export interface RefreshOptions {
   forceAll?: boolean;
   target?: RefreshTarget;
+  ignoreRetry?: boolean;
 }
 
 export async function refreshStaleFeeds(options: RefreshOptions = {}): Promise<void> {
   const forceAll = options.forceAll ?? false;
   const target = options.target;
+  const ignoreRetry = options.ignoreRetry ?? false;
   const feeds = await listFeeds();
   const now = Date.now();
   const stale = feeds.filter((f) => {
     if (!f.url) return false;
     if (f.removedAt != null) return false;
     if (target !== undefined && !target.has(f.id)) return false;
-    if (f.refreshError && f.refreshError.retryAt > now) return false;
+    if (f.refreshError && f.refreshError.retryAt > now && !(ignoreRetry && !RATE_LIMIT_STATUSES.has(f.refreshError.lastStatus ?? 0))) return false;
     if (forceAll) return true;
+    if (f.lastFetched != null && isServerCovered(f.id, now)) return false;
     return scheduledFeedDueAt(f, schedulerEpoch, now) <= now;
   });
-  await mapConcurrent(stale, (f) => refreshFeed(f), 4);
-  await runStorageRetention().catch(() => undefined);
-  if (!forceAll && stale.length > 0 && onRefresh && !isIdle()) {
-    onRefresh();
-  }
+  await runRefresh(stale, { reload: !forceAll });
   void scheduleAutomaticRun();
+}
+
+export async function fetchNewFeeds(): Promise<void> {
+  const feeds = await listFeeds();
+  const pending = feeds.filter((f) => Boolean(f.url) && f.removedAt == null && f.lastFetched == null && !f.refreshError);
+  await runRefresh(pending, { reload: true });
+  void scheduleAutomaticRun();
+}
+
+async function runRefresh(feeds: Feed[], options: { reload: boolean }): Promise<void> {
+  if (feeds.length > 0) onLibraryActivity?.(true);
+  try {
+    await mapConcurrent(feeds, (f) => refreshFeed(f), 4);
+    await runStorageRetention().catch(() => undefined);
+    if (options.reload && feeds.length > 0 && onRefresh && !isIdle()) {
+      await onRefresh();
+    }
+  } finally {
+    if (feeds.length > 0) onLibraryActivity?.(false);
+  }
 }
 
 export function stableFeedJitter(feedId: string): number {
@@ -98,8 +138,10 @@ export function stableFeedJitter(feedId: string): number {
 }
 
 export function scheduledFeedDueAt(feed: Feed, startedAt: number | null, now = Date.now()): number {
-  const cadenceAt = feed.refreshError?.retryAt
-    ?? (feed.lastFetched == null ? (startedAt ?? now) : feed.lastFetched + feed.learnedIntervalMs);
+  if (feed.lastFetched == null && !feed.refreshError) return now;
+  const cadenceAt = feed.refreshError
+    ? feed.refreshError.retryAt
+    : (feed.lastFetched ?? now) + feed.learnedIntervalMs;
   const startupFloor = startedAt ?? cadenceAt;
   return Math.max(cadenceAt, startupFloor) + (startedAt === null ? 0 : stableFeedJitter(feed.id));
 }
@@ -109,12 +151,12 @@ async function scheduleAutomaticRun(): Promise<void> {
   if (dueTimer) clearTimeout(dueTimer);
   const feeds = await listFeeds();
   const nextAt = feeds
-    .filter((feed) => Boolean(feed.url) && feed.removedAt == null)
+    .filter((feed) => Boolean(feed.url) && feed.removedAt == null && !(feed.lastFetched != null && isServerCovered(feed.id)))
     .reduce((earliest, feed) => Math.min(earliest, scheduledFeedDueAt(feed, schedulerEpoch)), Number.POSITIVE_INFINITY);
   if (!Number.isFinite(nextAt)) return;
   dueTimer = setTimeout(() => {
     dueTimer = null;
-    if (document.visibilityState !== 'hidden') {
+    if (!automaticWorkPaused()) {
       void refreshStaleFeeds();
     }
   }, Math.max(0, nextAt - Date.now()));
@@ -133,7 +175,9 @@ async function mapConcurrent<T, R>(
       results[i] = await fn(item);
     }
   });
-  await Promise.all(workers);
+  const settled = await Promise.allSettled(workers);
+  const failure = settled.find((result): result is PromiseRejectedResult => result.status === 'rejected');
+  if (failure) throw failure.reason;
   return results;
 }
 
@@ -255,7 +299,7 @@ async function refreshFeedOnce(feed: Feed): Promise<void> {
       clearFeedError(workingFeed);
       return;
     }
-    const parsed = parseFeed(result.body, result.permanentRedirectUrl ?? workingFeed.url);
+    const parsed = await parseFeedResponsive(result.body, result.permanentRedirectUrl ?? workingFeed.url);
     if (!parsed) {
       await recordFeedError(workingFeed, 'Failed to parse feed', 200);
       return;
@@ -296,6 +340,8 @@ async function refreshFeedOnce(feed: Feed): Promise<void> {
       title: updatedFeed.title,
     });
     clearFeedError(workingFeed);
+  } catch (error) {
+    await recordFeedError(feed, error instanceof Error ? error.message : 'Feed processing failed', 0);
   } finally {
     setFetchingFeeds((prev) => {
       const next = new Set(prev);

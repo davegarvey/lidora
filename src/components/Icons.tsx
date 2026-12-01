@@ -1,24 +1,15 @@
-import { Circle, CircleCheck, CircleQuestionMark, RefreshCw } from 'lucide-solid';
+import { Circle, CircleCheck, CircleQuestionMark } from 'lucide-solid';
 
 export function HelpIcon() {
-  return <CircleQuestionMark size={14} />;
-}
-
-export function RefreshIcon(props: { spinning: boolean }) {
-  return (
-    <RefreshCw
-      size={14}
-      class={props.spinning ? 'refresh-icon-spinning' : ''}
-    />
-  );
+  return <CircleQuestionMark size={16} />;
 }
 
 export function CircleIcon() {
-  return <Circle size={14} />;
+  return <Circle size={16} />;
 }
 
 export function CircleCheckIcon() {
-  return <CircleCheck size={14} />;
+  return <CircleCheck size={16} />;
 }
 
 export function LidoraMark(props: { size: number; class?: string }) {

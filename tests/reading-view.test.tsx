@@ -52,10 +52,16 @@ describe('reading view focus-mode navigation', () => {
     contextRef.value = {
       state,
       setState: (patch: Partial<AppState>) => setStore(patch),
+      settings: () => ({ feedRankingFeedback: {} }),
       feeds: () => [],
       items: () => [],
       closeReading,
+      pendingUpdateLabel: () => null,
+      pendingAnnouncement: () => '',
+      showPendingUpdates: vi.fn(async () => {}),
+      libraryUpdating: () => false,
       saveSettingsPatch: vi.fn(async () => {}),
+      setFeedRankingFeedback: vi.fn(async () => {}),
     } as unknown as AppContext;
     dispose = render(() => <ReadingView />, document.body);
   });
@@ -133,10 +139,16 @@ describe('reading view article body', () => {
     contextRef.value = {
       state,
       setState: (patch: Partial<AppState>) => setStore(patch),
+      settings: () => ({ feedRankingFeedback: {} }),
       feeds: () => [],
       items: () => [item],
       closeReading: vi.fn(async () => {}),
+      pendingUpdateLabel: () => null,
+      pendingAnnouncement: () => '',
+      showPendingUpdates: vi.fn(async () => {}),
+      libraryUpdating: () => false,
       saveSettingsPatch: vi.fn(async () => {}),
+      setFeedRankingFeedback: vi.fn(async () => {}),
     } as unknown as AppContext;
     document.body.innerHTML = '';
     dispose = render(() => <ReadingView />, document.body);

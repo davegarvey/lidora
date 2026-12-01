@@ -1,5 +1,6 @@
 import { ChevronLeft, PanelLeft } from 'lucide-solid';
 import { useApp } from '../state';
+import { LibraryActivity } from './LibraryActivity';
 
 export function TopBar() {
   const ctx = useApp();
@@ -14,9 +15,12 @@ export function TopBar() {
         aria-expanded={open()}
         onClick={() => ctx.toggleSidebar()}
       >
-        {open() ? <ChevronLeft size={18} /> : <PanelLeft size={18} />}
+        {open() ? <ChevronLeft size={16} /> : <PanelLeft size={16} />}
       </button>
       <a class="wordmark" href="/" title="Lidora">lidora</a>
+      <span class="library-update-status">
+        <LibraryActivity />
+      </span>
     </div>
   );
 }

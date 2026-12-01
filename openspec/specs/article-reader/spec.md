@@ -42,21 +42,6 @@ When feed HTML contains a link labeled `Source` that resolves to the item's own 
 - **WHEN** feed HTML ends with an existing full-article CTA such as `Read full article`
 - **THEN** the parser SHALL continue to classify the HTML as partial content
 
-### Requirement: Article figures use the full reading column on mobile
-
-In the mobile reading view, article figures SHALL use the full width of the padded reading column without the browser's default horizontal figure margins. The article body's existing horizontal padding SHALL remain in effect, and desktop figure spacing SHALL remain unchanged.
-
-#### Scenario: Figure content on mobile
-
-- **WHEN** an article containing a `figure` is displayed at a viewport width of 768 CSS pixels or narrower
-- **THEN** the figure has no horizontal margin
-- **AND** its content can use the full width inside the reading body's existing horizontal padding
-
-#### Scenario: Figure spacing on desktop
-
-- **WHEN** an article containing a `figure` is displayed at a viewport width wider than 768 CSS pixels
-- **THEN** the existing desktop figure spacing remains unchanged
-
 ### Requirement: Article HTML is sanitised before rendering
 
 The reading view SHALL pass every article body through an allowlist HTML sanitiser immediately before inserting it into the page. The sanitiser SHALL remove `script`, `style`, `form`, `object`, `svg` and `math` elements, every event-handler attribute, `id`, `class` and `name` attributes, and URLs with a `javascript:` scheme. It SHALL keep `figure`, `figcaption`, `picture`, `source`, `img` (with `src`, `srcset`, `alt`, `width`, `height` and `data-original-src`), `strong`, `em`, `small`, `b`, `i`, headings, lists, `blockquote`, `pre`, `code`, tables, and links with `href`, `target` and `rel`. Relative `/img?url=` proxy URLs SHALL be preserved. Inline `style` SHALL be kept only on `img`, `iframe`, `video` and `embed`. An `iframe` or `embed` SHALL be removed unless its `src` is an absolute `http:` or `https:` URL. Any element with a `target` SHALL render with `target="_blank"` and `rel="noopener noreferrer"`.
@@ -100,3 +85,68 @@ Feed HTML written by `bulkUpsertItems` and Readability output written by `saveEx
 
 - **WHEN** an extraction containing `<a href="javascript:alert(1)">` is saved
 - **THEN** the stored `extractedHtml` contains the link without the `href`
+
+### Requirement: Full feed content retains its effective XML base
+
+The parser SHALL retain the effective XML base URI with full feed content, honoring inherited `xml:base` values and using the feed document URL when no base is declared.
+
+#### Scenario: Content declares its own XML base
+
+- **WHEN** an Atom entry's content declares `xml:base="https://example.com/posts/one/"`
+- **THEN** the stored body SHALL retain `https://example.com/posts/one/` as its base URL
+
+#### Scenario: Content inherits its base from the entry or feed
+
+- **WHEN** Atom content has no `xml:base` of its own and the entry or feed declares one
+- **THEN** the stored body base SHALL resolve against the nearest inherited effective base
+
+#### Scenario: Content has no declared XML base
+
+- **WHEN** feed-provided full HTML has no applicable `xml:base`
+- **THEN** the stored body base SHALL be the feed document URL
+
+### Requirement: Remote feed article images use the image proxy
+
+The reader SHALL resolve remote image URLs against the full content's effective XML base and route valid HTTP(S) image sources through `/img?url=`. Existing proxy URLs SHALL remain unchanged; malformed and non-HTTP(S) sources SHALL be omitted.
+
+#### Scenario: Atom content has a root-relative image
+
+- **WHEN** feed content based at `https://example.com/posts/one/` contains `<img src="/assets/chart.svg">`
+- **THEN** the rendered image source SHALL be the `/img?url=` proxy for `https://example.com/assets/chart.svg`
+
+#### Scenario: Responsive image candidates are proxied
+
+- **WHEN** feed HTML contains `img[srcset]` or `picture source[srcset]` with relative or absolute HTTP(S) candidates
+- **THEN** every valid candidate URL SHALL be resolved against the effective content base and rewritten through `/img?url=` while preserving its descriptor
+
+#### Scenario: Existing proxy image remains stable
+
+- **WHEN** a full feed body or extracted body already contains an `/img?url=` image URL
+- **THEN** the reader SHALL preserve that URL without wrapping it in another proxy URL
+
+#### Scenario: Invalid image source is omitted
+
+- **WHEN** an image source candidate is malformed or uses a non-HTTP(S) scheme
+- **THEN** that candidate SHALL be omitted from the rendered image sources
+
+### Requirement: Article figures use standard element styles
+
+The reading view SHALL style article figures by standard element, without site-specific classes, using the theme tokens. A `figure` SHALL have vertical spacing and no horizontal margin at every viewport width. An image inside it SHALL be centred and scale down to the column width with automatic height, without being enlarged beyond its natural size. A `figcaption` SHALL use the interface sans-serif font, a smaller size than body text and the muted text colour.
+
+#### Scenario: Figure with title, image and caption
+
+- **WHEN** an article contains a `figure` with a bold title paragraph, an `img` and a `figcaption`
+- **THEN** the figure has no horizontal margin
+- **AND** the image is no wider than the figure, with its aspect ratio preserved
+- **AND** the caption uses the sans-serif font, a smaller size than body text and the muted text colour
+- **AND** the title keeps its bold weight
+
+#### Scenario: Figure on desktop
+
+- **WHEN** an article containing a `figure` is displayed at a viewport width wider than 768 CSS pixels
+- **THEN** the figure has no horizontal margin
+
+#### Scenario: Image narrower than the column
+
+- **WHEN** a `figure` contains an image whose natural width is less than the reading column
+- **THEN** the image renders at its natural width, centred, and is not enlarged
