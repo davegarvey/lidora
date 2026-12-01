@@ -1,8 +1,14 @@
 import { useApp } from '../state';
-import type { ThemePreference } from '../db/types';
+import type { NewArticlesMode, ThemePreference } from '../db/types';
 import { Section, SettingGroup } from './Section';
 import { InlineMessage, SegmentedControl, SettingRow, Switch } from './controls';
 import { createSignal } from 'solid-js';
+
+const NEW_ARTICLES = [
+  { value: 'wait', label: 'Wait' },
+  { value: 'add', label: 'Add' },
+  { value: 'top', label: 'Go to top' },
+] as const satisfies readonly { value: NewArticlesMode; label: string }[];
 
 const THEMES = [
   { value: 'system', label: 'System' },
@@ -14,14 +20,14 @@ export function AppearanceSection() {
   const ctx = useApp();
   const [preferenceError, setPreferenceError] = createSignal(false);
   const [preferenceSaving, setPreferenceSaving] = createSignal(false);
-  const saveAutomaticPreference = async (enabled: boolean) => {
-    const previous = ctx.settings().automaticallyShowNewArticles ?? false;
+  const saveAutomaticPreference = async (mode: NewArticlesMode) => {
+    const previous = ctx.settings().newArticles ?? 'wait';
     setPreferenceError(false);
     setPreferenceSaving(true);
     try {
-      await ctx.saveSettingsPatch({ automaticallyShowNewArticles: enabled });
+      await ctx.saveSettingsPatch({ newArticles: mode });
     } catch {
-      if (ctx.settings().automaticallyShowNewArticles !== previous) await ctx.saveSettingsPatch({ automaticallyShowNewArticles: previous }).catch(() => undefined);
+      if (ctx.settings().newArticles !== previous) await ctx.saveSettingsPatch({ newArticles: previous }).catch(() => undefined);
       setPreferenceError(true);
     } finally {
       setPreferenceSaving(false);
@@ -43,11 +49,11 @@ export function AppearanceSection() {
             onChange={(highContrast) => void ctx.saveSettingsPatch({ highContrast })}
           />
         </SettingRow>
-        <SettingRow label="Automatically show new articles" description="Add articles to the list as they arrive. This may move articles you’re browsing.">
-          <Switch
-            checked={ctx.settings().automaticallyShowNewArticles ?? false}
-            disabled={preferenceSaving()}
-            onChange={(automaticallyShowNewArticles) => void saveAutomaticPreference(automaticallyShowNewArticles)}
+        <SettingRow label="New articles" description="Wait holds new articles until you ask. Add puts them in the list and keeps your place. Go to top also returns you to them when you pause.">
+          <SegmentedControl
+            value={ctx.settings().newArticles ?? 'wait'}
+            options={NEW_ARTICLES}
+            onChange={(mode) => { if (!preferenceSaving()) void saveAutomaticPreference(mode); }}
           />
         </SettingRow>
         {preferenceError() && <InlineMessage kind="error">Could not save this preference. Check storage and try again.</InlineMessage>}
