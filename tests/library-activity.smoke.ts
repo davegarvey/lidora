@@ -106,19 +106,14 @@ async function backgroundRefresh(page: Page) {
     const schedulerPath = '/src/feeds/scheduler.ts';
     const idlePath = '/src/util/idle.ts';
     const { getFeed, upsertFeed } = await import(feedsPath) as typeof import('../src/db/feeds');
-    const { refreshStaleFeeds } = await import(schedulerPath) as typeof import('../src/feeds/scheduler');
+    const { refreshStaleFeeds, stopScheduler } = await import(schedulerPath) as typeof import('../src/feeds/scheduler');
     const { markActive } = await import(idlePath) as typeof import('../src/util/idle');
     const feed = await getFeed('activity');
     if (!feed) throw new Error('Missing test feed');
+    stopScheduler();
     await upsertFeed({ ...feed, lastFetched: 0 });
-    const now = Date.now;
-    Date.now = () => now() + 3600000;
     markActive();
-    try {
-      await refreshStaleFeeds();
-    } finally {
-      Date.now = now;
-    }
+    await refreshStaleFeeds();
   });
 }
 
