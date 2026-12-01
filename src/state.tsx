@@ -317,7 +317,10 @@ export const AppProvider: ParentComponent = (props) => {
     const river = document.querySelector<HTMLElement>('.river');
     if (!river || document.visibilityState === 'hidden' || river.getBoundingClientRect().height === 0) return;
     const header = river.querySelector<HTMLElement>('.river-header');
-    const viewportTop = header ? header.getBoundingClientRect().bottom : river.getBoundingClientRect().top;
+    const topbar = document.querySelector<HTMLElement>('.topbar');
+    const topbarBottom = topbar && getComputedStyle(topbar).display !== 'none' ? topbar.getBoundingClientRect().bottom : 0;
+    const headerBottom = header && getComputedStyle(header).position === 'sticky' ? header.getBoundingClientRect().bottom : 0;
+    const viewportTop = Math.max(river.getBoundingClientRect().top, topbarBottom, headerBottom);
     const rows = [...river.querySelectorAll<HTMLElement>('[data-item-id]')].map((row) => ({ id: row.dataset.itemId ?? '', bottom: row.getBoundingClientRect().bottom }));
     const { count, remaining } = countAbove(unseenArrivals, rows, viewportTop, river.scrollTop);
     unseenArrivals = remaining;
@@ -582,8 +585,10 @@ export const AppProvider: ParentComponent = (props) => {
           setItems(result.items);
           candidateItems = null;
           updatePendingLabel(null);
+          const unseenBefore = unseenArrivals.size;
           if (automatic) unseenArrivals = addArrivals(unseenArrivals, previousList.map((item) => item.id), result.items.map((item) => item.id));
           else clearArrivals();
+          const addedArrivals = unseenArrivals.size > unseenBefore;
           const resultIds = new Set(result.items.map((item) => item.id));
           let restoreAnchorId = anchorId && resultIds.has(anchorId) && !(automatic && riverAtTop) ? anchorId : undefined;
           if (!restoreAnchorId && !(automatic && riverAtTop) && previousAnchorIndex >= 0) {
@@ -638,7 +643,7 @@ export const AppProvider: ParentComponent = (props) => {
           }
           if (automatic) {
             recomputeArrivalsNow();
-            if (arrivalsMode() === 'top' && arrivalsAbove() > 0) idleJump.arm();
+            if (arrivalsMode() === 'top' && addedArrivals && state.view === 'river' && arrivalsAbove() > 0) idleJump.arm();
           }
         }
         if (revision === requestedRevision) break;
@@ -930,7 +935,7 @@ export const AppProvider: ParentComponent = (props) => {
       const mode = next.newArticles ?? 'wait';
       if (mode === 'wait') clearArrivals();
       else if (mode === 'add') idleJump.cancel();
-      else if (arrivalsAbove() > 0) idleJump.arm();
+      else if (arrivalsAbove() > 0 && state.view === 'river') idleJump.arm();
       if (mode !== 'wait' && (previous.newArticles ?? 'wait') === 'wait') await reloadItems(false);
     }
     if ('theme' in patch || 'highContrast' in patch) {
