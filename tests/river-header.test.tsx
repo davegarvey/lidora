@@ -40,6 +40,8 @@ function makeContext(overrides: Partial<AppState> = {}, feeds: Feed[] = [{ id: '
   const [order, setOrder] = createSignal<'latest' | 'for-you'>('latest');
   const [pending, setPending] = createSignal<string | null>(null);
   const showPendingUpdates = vi.fn(async () => { setPending(null); });
+  const [above, setAbove] = createSignal(0);
+  const goToArrivalsAbove = vi.fn(() => { setAbove(0); });
   const ctx = {
     state,
     feeds: () => feeds,
@@ -50,8 +52,10 @@ function makeContext(overrides: Partial<AppState> = {}, feeds: Feed[] = [{ id: '
     setArticleOrder: async (next: 'latest' | 'for-you') => { setOrder(next); },
     pendingUpdateLabel: pending,
     showPendingUpdates,
+    arrivalsAbove: above,
+    goToArrivalsAbove,
   } as unknown as AppContext;
-  return { ctx, setStore, setPending, showPendingUpdates };
+  return { ctx, setStore, setPending, showPendingUpdates, setAbove, goToArrivalsAbove };
 }
 
 const button = (name: string) => document.querySelector<HTMLButtonElement>(`.river-header button[aria-label="${name}"]`);
@@ -119,6 +123,26 @@ describe('river list header', () => {
     show?.click();
     await Promise.resolve();
     expect(showPendingUpdates).toHaveBeenCalledOnce();
+    expect(document.querySelector('.river-header .library-update-action')).toBeNull();
+  });
+
+  it('shows the new-above action in the same slot and clears it on activation', async () => {
+    const { ctx, setAbove, goToArrivalsAbove } = makeContext();
+    mount(ctx);
+    expect(document.querySelector('.river-header .library-update-action')).toBeNull();
+
+    setAbove(3);
+    const action = button('3 new articles above, go to top');
+    expect(action?.textContent).toBe('3 new above');
+    expect(action?.previousElementSibling?.classList.contains('river-header-title')).toBe(true);
+    expect(action?.nextElementSibling?.classList.contains('river-header-toggles')).toBe(true);
+
+    setAbove(120);
+    expect(button('120 new articles above, go to top')?.textContent).toBe('New above');
+
+    button('120 new articles above, go to top')?.click();
+    await Promise.resolve();
+    expect(goToArrivalsAbove).toHaveBeenCalledOnce();
     expect(document.querySelector('.river-header .library-update-action')).toBeNull();
   });
 

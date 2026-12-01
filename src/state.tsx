@@ -13,6 +13,7 @@ import { pairingErrorMessage } from './sync/pairing';
 import { writeItemHistory, parseItemIdFromUrl, hashId, isStatsPath, itemIdFromHistoryState, parseSettingsPath, settingsUrl } from './routing';
 import type { SettingsSection } from './routing';
 import { getMeta, setMeta } from './db/meta';
+import { addArrivals, countAbove, createIdleJump, normalizeNewArticles } from './arrivalsAbove';
 import { DEFAULT_SETTINGS, DEFAULT_STATS_SORT, SIDEBAR_WIDTH_DEFAULT, SIDEBAR_WIDTH_MAX, SIDEBAR_WIDTH_MIN } from './db/types';
 import type { AppSettings, StatsSortColumn, StatsSortDirection, StatsSortPreference, ThemePreference } from './db/types';
 import { defaultArticleListWidth, isNarrowViewport, normalizeDesktopLayoutSettings, viewAfterScopeChange } from './desktopLayout';
@@ -58,9 +59,11 @@ async function getSettings(): Promise<AppSettings> {
     : SIDEBAR_WIDTH_DEFAULT;
   const statsSort = normalizeStatsSort(stored.statsSort);
   const desktopLayout = normalizeDesktopLayoutSettings(stored, currentViewportWidth());
+  const { automaticallyShowNewArticles: _legacy, ...current } = stored as Partial<AppSettings> & { automaticallyShowNewArticles?: unknown };
   return {
     ...DEFAULT_SETTINGS,
-    ...stored,
+    ...current,
+    newArticles: normalizeNewArticles(stored),
     sidebarWidth: Math.min(SIDEBAR_WIDTH_MAX, Math.max(SIDEBAR_WIDTH_MIN, sidebarWidth)),
     ...desktopLayout,
     statsSort,
@@ -176,6 +179,10 @@ export interface AppContext {
   closeReading: () => Promise<void>;
   pendingUpdateLabel: () => string | null;
   pendingAnnouncement: () => string;
+  arrivalsAbove: () => number;
+  goToArrivalsAbove: () => void;
+  noteListInput: (kind: 'scroll' | 'other') => void;
+  recomputeArrivalsAbove: () => void;
   showPendingUpdates: () => Promise<void>;
   libraryUpdating: () => boolean;
   toggleSidebar: () => void;
@@ -280,6 +287,68 @@ export const AppProvider: ParentComponent = (props) => {
     if (!label) setPendingAnnouncement('');
     setPendingUpdateLabel(label);
   };
+  const [arrivalsAbove, setArrivalsAbove] = createSignal(0);
+  let unseenArrivals = new Set<string>();
+  let ignoreScrollInputUntil = 0;
+  let recomputeFrame: number | null = null;
+  const arrivalsMode = () => settings().newArticles ?? 'wait';
+  const scrollRiverToTop = () => {
+    ignoreScrollInputUntil = Date.now() + 150;
+    document.querySelector<HTMLElement>('.river')?.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
+  };
+  const idleJump = createIdleJump({
+    ready: () => state.view === 'river' && document.visibilityState !== 'hidden',
+    run: () => {
+      scrollRiverToTop();
+      clearArrivals();
+    },
+  });
+  function clearArrivals() {
+    unseenArrivals = new Set();
+    idleJump.cancel();
+    if (arrivalsAbove() > 0) setPendingAnnouncement('');
+    setArrivalsAbove(0);
+  }
+  const recomputeArrivalsNow = () => {
+    if (unseenArrivals.size === 0) {
+      if (arrivalsAbove() !== 0) setArrivalsAbove(0);
+      return;
+    }
+    const river = document.querySelector<HTMLElement>('.river');
+    if (!river || document.visibilityState === 'hidden' || river.getBoundingClientRect().height === 0) return;
+    const header = river.querySelector<HTMLElement>('.river-header');
+    const viewportTop = header ? header.getBoundingClientRect().bottom : river.getBoundingClientRect().top;
+    const rows = [...river.querySelectorAll<HTMLElement>('[data-item-id]')].map((row) => ({ id: row.dataset.itemId ?? '', bottom: row.getBoundingClientRect().bottom }));
+    const { count, remaining } = countAbove(unseenArrivals, rows, viewportTop, river.scrollTop);
+    unseenArrivals = remaining;
+    const previous = arrivalsAbove();
+    if (count === previous) return;
+    if (previous === 0 && count > 0) setPendingAnnouncement(`${count} new articles above`);
+    else if (count === 0) setPendingAnnouncement('');
+    setArrivalsAbove(count);
+    if (count === 0) idleJump.cancel();
+  };
+  const recomputeArrivalsAbove = () => {
+    if (unseenArrivals.size === 0 && arrivalsAbove() === 0) return;
+    if (typeof requestAnimationFrame !== 'function') {
+      recomputeArrivalsNow();
+      return;
+    }
+    if (recomputeFrame !== null) return;
+    recomputeFrame = requestAnimationFrame(() => {
+      recomputeFrame = null;
+      recomputeArrivalsNow();
+    });
+  };
+  const noteListInput = (kind: 'scroll' | 'other') => {
+    if (kind === 'scroll' && Date.now() < ignoreScrollInputUntil) return;
+    idleJump.noteInput();
+  };
+  const goToArrivalsAbove = () => {
+    scrollRiverToTop();
+    clearArrivals();
+    queueMicrotask(() => document.querySelector<HTMLElement>('[data-item-idx] button, .river-empty button')?.focus());
+  };
   let requestedRevision = 0;
   let forcePublishThrough = 0;
   let activityStartedAt = 0;
@@ -328,7 +397,11 @@ export const AppProvider: ParentComponent = (props) => {
       hiddenAt = Date.now();
       idleAtHide = isIdle();
       clearActivityOnHide();
-    } else if (document.visibilityState === 'visible' && readMigrationState() === 'idle') {
+    } else if (document.visibilityState === 'visible') {
+      idleJump.recheck();
+      recomputeArrivalsAbove();
+    }
+    if (document.visibilityState === 'visible' && readMigrationState() === 'idle') {
       const away = Date.now() - hiddenAt;
       if (away > 5 * 60_000) {
         await reloadFeeds();
@@ -349,6 +422,8 @@ export const AppProvider: ParentComponent = (props) => {
   let stopCatchup: (() => void) | null = null;
   onCleanup(() => {
     disposed = true;
+    idleJump.cancel();
+    if (recomputeFrame !== null && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(recomputeFrame);
     stopCatchup?.();
     setOnScheduledSync(null);
     if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', onVisibilityChange);
@@ -494,7 +569,7 @@ export const AppProvider: ParentComponent = (props) => {
           result.items.splice(Math.min(position, result.items.length), 0, retained);
         }
         const current = items();
-        const defer = background && revision > forcePublishThrough && current.length > 0 && !settings().automaticallyShowNewArticles;
+        const defer = background && revision > forcePublishThrough && current.length > 0 && arrivalsMode() === 'wait';
         if (defer) {
           candidateItems = result.items;
           const pendingLabel = pendingPresentation(current, result.items);
@@ -502,12 +577,16 @@ export const AppProvider: ParentComponent = (props) => {
           updatePendingLabel(pendingLabel);
           if (!pendingLabel) candidateItems = null;
         } else {
+          const automatic = background && revision > forcePublishThrough && current.length > 0 && arrivalsMode() !== 'wait';
+          const riverAtTop = (river?.scrollTop ?? 0) <= 0;
           setItems(result.items);
           candidateItems = null;
           updatePendingLabel(null);
+          if (automatic) unseenArrivals = addArrivals(unseenArrivals, previousList.map((item) => item.id), result.items.map((item) => item.id));
+          else clearArrivals();
           const resultIds = new Set(result.items.map((item) => item.id));
-          let restoreAnchorId = anchorId && resultIds.has(anchorId) ? anchorId : undefined;
-          if (!restoreAnchorId && previousAnchorIndex >= 0) {
+          let restoreAnchorId = anchorId && resultIds.has(anchorId) && !(automatic && riverAtTop) ? anchorId : undefined;
+          if (!restoreAnchorId && !(automatic && riverAtTop) && previousAnchorIndex >= 0) {
             for (let distance = 1; distance < previousList.length && !restoreAnchorId; distance += 1) {
               for (const neighborIndex of [previousAnchorIndex - distance, previousAnchorIndex + distance]) {
                 const neighbor = previousList[neighborIndex];
@@ -537,13 +616,14 @@ export const AppProvider: ParentComponent = (props) => {
                 resolve();
               };
               const restore = () => {
-                if (!restoreAnchorId || document.visibilityState === 'hidden') return;
+                if ((!restoreAnchorId && !restoreFocusId) || document.visibilityState === 'hidden') return;
                 const nextRiver = document.querySelector<HTMLElement>('.river');
                 const nextAnchor = [...(nextRiver?.querySelectorAll<HTMLElement>('[data-item-id]') ?? [])].find((row) => row.dataset.itemId === restoreAnchorId);
                 const nextTopbar = document.querySelector<HTMLElement>('.topbar');
                 const nextTopbarBottom = nextTopbar && getComputedStyle(nextTopbar).display !== 'none' ? nextTopbar.getBoundingClientRect().bottom : 0;
                 if (restoreFocusId) [...(nextRiver?.querySelectorAll<HTMLElement>('[data-item-id]') ?? [])].find((row) => row.dataset.itemId === restoreFocusId)?.querySelector<HTMLElement>('button')?.focus({ preventScroll: true });
                 if (restoreFocusId) setState({ focusedIndex: result.items.findIndex((item) => item.id === restoreFocusId) });
+                if (nextRiver && nextAnchor && restoreOffset !== null) ignoreScrollInputUntil = Date.now() + 150;
                 if (nextRiver && nextAnchor && restoreOffset !== null) nextRiver.scrollTo({ top: nextRiver.scrollTop + nextAnchor.getBoundingClientRect().top - Math.max(nextRiver.getBoundingClientRect().top, nextTopbarBottom) - restoreOffset, behavior: 'instant' as ScrollBehavior });
               };
               const onFrameVisibility = () => { if (document.visibilityState === 'hidden') finish(); };
@@ -555,6 +635,10 @@ export const AppProvider: ParentComponent = (props) => {
                 requestAnimationFrame(finish);
               });
             });
+          }
+          if (automatic) {
+            recomputeArrivalsNow();
+            if (arrivalsMode() === 'top' && arrivalsAbove() > 0) idleJump.arm();
           }
         }
         if (revision === requestedRevision) break;
@@ -688,6 +772,7 @@ export const AppProvider: ParentComponent = (props) => {
   };
 
   const openItem = async (item: Item, replace = false) => {
+    idleJump.cancel();
     const idx = items().findIndex((i) => i.id === item.id);
     setState({ view: 'reading', currentItem: item, sidebarOpen: false, returnToItemId: item.id, focusedIndex: idx });
     writeItemHistory(item, replace);
@@ -841,7 +926,13 @@ export const AppProvider: ParentComponent = (props) => {
       setSettings(previous);
       throw error;
     }
-    if (patch.automaticallyShowNewArticles) await reloadItems(false);
+    if (previous.newArticles !== next.newArticles) {
+      const mode = next.newArticles ?? 'wait';
+      if (mode === 'wait') clearArrivals();
+      else if (mode === 'add') idleJump.cancel();
+      else if (arrivalsAbove() > 0) idleJump.arm();
+      if (mode !== 'wait' && (previous.newArticles ?? 'wait') === 'wait') await reloadItems(false);
+    }
     if ('theme' in patch || 'highContrast' in patch) {
       applyTheme(next.theme, next.highContrast);
     }
@@ -983,6 +1074,10 @@ export const AppProvider: ParentComponent = (props) => {
     closeReading,
     pendingUpdateLabel,
     pendingAnnouncement,
+    arrivalsAbove,
+    goToArrivalsAbove,
+    noteListInput,
+    recomputeArrivalsAbove,
     showPendingUpdates,
     libraryUpdating,
     toggleSidebar,

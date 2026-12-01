@@ -77,6 +77,15 @@ export function River() {
     onCleanup(() => el.removeEventListener('wheel', onWheel));
   });
 
+  createEffect(() => {
+    const el = containerRef;
+    if (!el) return;
+    const onInput = () => ctx.noteListInput('other');
+    const events = ['wheel', 'pointerdown', 'touchstart', 'touchmove', 'keydown'] as const;
+    for (const name of events) el.addEventListener(name, onInput, { passive: true });
+    onCleanup(() => { for (const name of events) el.removeEventListener(name, onInput); });
+  });
+
   // Render items swipe handler (touch-only, gmail-style reveal).
   const SWIPE_DEAD_ZONE = 8;
   const SWIPE_AXIS_LOCK = 10;
@@ -164,7 +173,7 @@ export function River() {
   };
 
   return (
-    <main class="river" id="article-list" ref={containerRef} onScroll={(e) => setScrolled(e.currentTarget.scrollTop > 0)} onMouseLeave={() => ctx.setState({ focusedIndex: -1 })} onMouseMove={() => { mouseMoved = true; lastMouseMoveTime = performance.now(); }}>
+    <main class="river" id="article-list" ref={containerRef} onScroll={(e) => { setScrolled(e.currentTarget.scrollTop > 0); ctx.noteListInput('scroll'); ctx.recomputeArrivalsAbove(); }} onMouseLeave={() => ctx.setState({ focusedIndex: -1 })} onMouseMove={() => { mouseMoved = true; lastMouseMoveTime = performance.now(); }}>
       <RiverHeader scrolled={scrolled()} />
       <div class="river-inner">
         <Show when={listState().kind === 'items'} fallback={
