@@ -35,7 +35,7 @@ export function countdownLabel(remainingMs: number): string {
  *  "2h ago" → "Wednesday" → "23 Oct" → "23 Oct 2025" */
 export function humanRelativeTime(date: Date, now: number = Date.now()): string {
   const ts = date.getTime();
-  if (ts <= 0 || now - ts < 0) return 'unknown';
+  if (!Number.isFinite(ts) || ts <= 0 || ts > now) return 'unknown';
   const diffMs = now - ts;
   const diffSec = Math.round(diffMs / 1000);
   if (diffSec < 60) return 'just now';

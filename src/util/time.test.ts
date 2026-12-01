@@ -5,6 +5,10 @@ const NOW = new Date(2026, 9, 31, 12, 0).getTime();
 const daysAgo = (days: number) => new Date(NOW - days * 86_400_000);
 
 describe('humanRelativeTime', () => {
+  it('reports invalid dates as unknown', () => {
+    expect(humanRelativeTime(new Date(NaN), NOW)).toBe('unknown');
+  });
+
   it('names the weekday for dates under a week old', () => {
     expect(humanRelativeTime(daysAgo(1), NOW)).toBe('yesterday');
     expect(humanRelativeTime(new Date(2026, 9, 27, 12, 0), NOW)).toBe('Tuesday');

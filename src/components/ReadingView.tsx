@@ -24,6 +24,10 @@ export function ReadingView() {
   let lastItemId: string | undefined;
 
   const currentItem = () => ctx.state.currentItem;
+  const bylineDate = createMemo(() => {
+    const date = new Date(currentItem()?.publishedAt ?? NaN);
+    return date.getTime() > 0 ? date : undefined;
+  });
 
   const hasPrev = createMemo(() => {
     const list = ctx.items();
@@ -238,12 +242,16 @@ export function ReadingView() {
                 </Show>
                 {feedName()}
                 {' · '}
-                <time
-                  datetime={new Date(currentItem()!.publishedAt).toISOString()}
-                  title={fullTimestamp(new Date(currentItem()!.publishedAt))}
-                >
-                  {humanRelativeTime(new Date(currentItem()!.publishedAt))}
-                </time>
+                <Show when={bylineDate()} fallback={<span>unknown</span>}>
+                  {(date) => (
+                    <time
+                      datetime={date().toISOString()}
+                      title={`${currentItem()?.dateFallback ? 'First seen: ' : ''}${fullTimestamp(date())}`}
+                    >
+                      {humanRelativeTime(date())}
+                    </time>
+                  )}
+                </Show>
               </div>
               <Show when={extractionFailed()}>
                 <div class="extraction-notice">
