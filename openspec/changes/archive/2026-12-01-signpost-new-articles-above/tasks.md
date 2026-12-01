@@ -19,6 +19,6 @@
 ## 4. Tests and wrap-up
 
 - [x] 4.1 Unit tests for settings normalisation, unseen-arrival bookkeeping, the above-viewport count and the idle jump timing (fake timers).
-- [ ] 4.2 Check the header at 320 px and with enlarged text; confirm the toggles do not move.
+- [x] 4.2 Check the header at 320 px and with enlarged text; confirm the toggles do not move.
 - [x] 4.3 Update the README if it describes the switch.
 - [x] 4.4 `npm run typecheck`, `npm run lint`, `npm test`, `openspec validate signpost-new-articles-above --strict`.

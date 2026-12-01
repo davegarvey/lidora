@@ -1,7 +1,7 @@
 import { Show } from 'solid-js';
 import { Star, CircleDot, Lightbulb } from 'lucide-solid';
 import { useApp } from '../state';
-import { arrivalsAriaLabel, arrivalsLabel } from '../arrivalsAbove';
+import { ListUpdateAction } from './ListUpdateAction';
 
 export function RiverHeader(props: { scrolled: boolean }) {
   const ctx = useApp();
@@ -24,12 +24,7 @@ export function RiverHeader(props: { scrolled: boolean }) {
       <header class="river-header" data-scrolled={props.scrolled || undefined}>
         <div class="river-header-inner">
           <h2 class="river-header-title" title={title()}>{title()}</h2>
-          <Show when={ctx.pendingUpdateLabel()}>
-            {(label) => <button type="button" class="library-update-action" aria-label={`${label()}, apply the latest article list`} onClick={() => void ctx.showPendingUpdates()}>{label()}</button>}
-          </Show>
-          <Show when={ctx.arrivalsAbove() > 0}>
-            <button type="button" class="library-update-action" aria-label={arrivalsAriaLabel(ctx.arrivalsAbove())} onClick={() => ctx.goToArrivalsAbove()}>{arrivalsLabel(ctx.arrivalsAbove())}</button>
-          </Show>
+          <ListUpdateAction />
           <div class="river-header-toggles">
             <button
               type="button"

@@ -10,13 +10,15 @@
 
 ### Count what is above the viewport, not what arrived
 
-On each automatic publication the client records the IDs that were not in the previous presentation and adds them to an "unseen arrivals" set. The header count is the number of rows in that set whose bottom edge is above the top of the list viewport (below the sticky header). It is recomputed on scroll, throttled to one animation frame. IDs leave the set once their row has been within the viewport, or when the list scrolls to the top. In `For you` order arrivals can land below the reader; those are not counted, so the action never sends the reader up for nothing.
+On each automatic publication the client records the IDs that were not in the previous presentation and adds them to an "unseen arrivals" set. The header count is the number of rows in that set whose bottom edge is above the top of the visible list area (below the top bar, or the list header where it is sticky). It is recomputed on scroll, throttled to one animation frame. IDs leave the set once their row has been within the viewport, or when the list scrolls to the top. In `For you` order arrivals can land below the reader; those are not counted, so the action never sends the reader up for nothing.
 
 The set is cleared on any non-background publication (scope or filter change, explicit refresh, Show) and is not persisted.
 
 ### Reuse the header slot and Show styling
 
 `N new above` uses the existing `library-update-action` button. Visible text is `N new above`; above 99 it reads `New above`. The accessible name is `N new articles above, go to top`. Activation scrolls the list to the top without smooth scrolling, matching Show, and moves focus to the first article control. `Wait` mode's `Show N new` and this action never appear together, because they belong to different modes.
+
+On phone widths the list header is static and scrolls away with the list, so a header action would be out of sight exactly when articles are above the reader. There, list actions (this one and `Show N new`) render in the top bar's status slot while the list is showing, and the header copy is hidden. They are rendered only while the list view is showing, so the reading chrome stays free of list actions.
 
 Announcements reuse the existing polite live source: once when the action first appears in an episode, not on each count change.
 
