@@ -97,7 +97,7 @@ describe('reading view article body', () => {
     delete (HTMLElement.prototype as Partial<HTMLElement>).scrollTo;
   });
 
-  it('renders the body through the sanitiser', async () => {
+  beforeEach(() => {
     vi.stubGlobal('IntersectionObserver', class { observe() {} disconnect() {} });
     vi.stubGlobal('matchMedia', () => ({ matches: false }));
     HTMLElement.prototype.scrollTo = () => {};
@@ -152,12 +152,34 @@ describe('reading view article body', () => {
     } as unknown as AppContext;
     document.body.innerHTML = '';
     dispose = render(() => <ReadingView />, document.body);
+  });
 
+  it('renders the body through the sanitiser', async () => {
     await vi.waitFor(() => expect(document.querySelector('.reading-content figure')).not.toBeNull());
     const img = document.querySelector('.reading-content figure img')!;
     expect(img.getAttribute('src')).toBe('/img?url=x');
     expect(img.hasAttribute('onerror')).toBe(false);
     expect(document.querySelector('.reading-content figcaption')?.textContent).toBe('Cap');
     expect(document.querySelector('.reading-content script')).toBeNull();
+  });
+
+  it('shows unknown for an invalid stored date and keeps the article readable', async () => {
+    const ctx = contextRef.value!;
+    ctx.setState({ currentItem: { ...ctx.state.currentItem!, publishedAt: 1e16 } });
+
+    await vi.waitFor(() => expect(document.querySelector('.byline')?.textContent).toContain('unknown'));
+    expect(document.querySelector('.byline time')).toBeNull();
+    expect(document.querySelector('.reading-content figure')).not.toBeNull();
+  });
+
+  it('identifies the exact first-seen timestamp when the feed supplied no publication date', async () => {
+    const ctx = contextRef.value!;
+    ctx.setState({ currentItem: { ...ctx.state.currentItem!, dateFallback: true } });
+
+    await vi.waitFor(() => {
+      const time = document.querySelector<HTMLTimeElement>('.byline time');
+      expect(time?.dateTime).toBe('1970-01-01T00:00:01.000Z');
+      expect(time?.title).toMatch(/^First seen: /);
+    });
   });
 });
