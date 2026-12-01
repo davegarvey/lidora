@@ -1,18 +1,15 @@
 import { createSignal, createEffect, createMemo, Show, onMount, onCleanup } from 'solid-js';
 import { useApp } from '../state';
-import { LibraryActivity } from './LibraryActivity';
-import { ArrowLeft, ChevronLeft, ChevronRight, CircleQuestionMark, ExternalLink, Star } from 'lucide-solid';
+import { ArrowLeft, ChevronLeft, ChevronRight, ExternalLink, Star, ThumbsDown, ThumbsUp } from 'lucide-solid';
 import { openItemForReading } from '../articles/service';
 import { sanitiseArticleHtml } from '../articles/sanitise';
 import { FocusModeToggle } from './FocusModeToggle';
 import { navigateReaderByOffset } from '../readerNavigation';
 import { fullTimestamp, humanRelativeTime } from '../util/time';
 import { SWIPE, swipeDirection, isVerticalDominant, clampTranslate } from '../util/swipe';
-import { usesCollapsedFeedNavigation } from '../desktopLayout';
 
 export function ReadingView() {
   const ctx = useApp();
-  const [viewportWidth, setViewportWidth] = createSignal(window.innerWidth);
   const [body, setBody] = createSignal<string>('');
   const safeBody = createMemo(() => sanitiseArticleHtml(body()));
   const [extractionFailed, setExtractionFailed] = createSignal(false);
@@ -75,12 +72,6 @@ export function ReadingView() {
   });
 
   onMount(() => {
-    const updateViewportWidth = () => setViewportWidth(window.innerWidth);
-    window.addEventListener('resize', updateViewportWidth);
-    onCleanup(() => window.removeEventListener('resize', updateViewportWidth));
-  });
-
-  onMount(() => {
     const el = containerRef;
     if (!el || typeof ResizeObserver === 'undefined') return;
     const syncLeft = () => el.style.setProperty('--reading-left', `${el.getBoundingClientRect().left}px`);
@@ -106,6 +97,11 @@ export function ReadingView() {
     ctx.setState({
       currentItem: { ...item, starred: !item.starred },
     });
+  };
+
+  const setRankingFeedback = (feedback: 'more' | 'less') => {
+    const item = currentItem();
+    if (item) void ctx.setFeedRankingFeedback(item.feedId, feedback);
   };
 
   const singleItem = () => ctx.items().length <= 1;
@@ -183,7 +179,7 @@ export function ReadingView() {
       <div class="reading-chrome" data-scrolled={scrolled() || undefined}>
           <div class="reading-chrome-inner">
             <button class="back" onClick={() => ctx.closeReading()} title="Back (Esc)" aria-label="Back">
-              <ArrowLeft size={14} />
+              <ArrowLeft size={16} />
             </button>
             <span class="chrome-spacer">
               <span class="chrome-title" data-shown={showChromeTitle() || undefined} data-loading={loading() || undefined}>
@@ -191,10 +187,24 @@ export function ReadingView() {
               </span>
             </span>
             <FocusModeToggle />
-            <Show when={viewportWidth() > 768 && !ctx.state.focusMode && (ctx.state.sidebarHiddenDesktop || usesCollapsedFeedNavigation(viewportWidth())) && ctx.pendingUpdateLabel()}>
-              {(label) => <button type="button" class="library-update-action reading-update-status" aria-label={`${label()}, apply the latest article list`} onClick={() => void ctx.showPendingUpdates()}>{label()}</button>}
-            </Show>
-            <LibraryActivity class="reading-update-status" />
+            <button
+              class="desktop-only ranking-feedback"
+              onClick={() => setRankingFeedback('more')}
+              title={`More from ${feedName()}`}
+              aria-label={`More from ${feedName()}`}
+              aria-pressed={ctx.settings().feedRankingFeedback?.[currentItem()?.feedId ?? ''] === 'more'}
+            >
+              <ThumbsUp size={16} />
+            </button>
+            <button
+              class="desktop-only ranking-feedback"
+              onClick={() => setRankingFeedback('less')}
+              title={`Less from ${feedName()}`}
+              aria-label={`Less from ${feedName()}`}
+              aria-pressed={ctx.settings().feedRankingFeedback?.[currentItem()?.feedId ?? ''] === 'less'}
+            >
+              <ThumbsDown size={16} />
+            </button>
             <button
               class="star desktop-only"
               onClick={() => void toggleStarClick()}
@@ -202,24 +212,18 @@ export function ReadingView() {
               aria-pressed={currentItem()?.starred ?? false}
               aria-label={currentItem()?.starred ? 'Unstar' : 'Star'}
             >
-              <Star size={14} fill={currentItem()?.starred ? 'currentColor' : 'none'} />
+              <Star size={16} fill={currentItem()?.starred ? 'currentColor' : 'none'} />
             </button>
             <a
               class="open-original desktop-only"
               href={currentItem()?.link ?? '#'}
               target="_blank"
               rel="noopener noreferrer"
-              title="Open"
+              title="Open original (o)"
+              aria-label="Open original"
             >
-              <ExternalLink size={14} />
+              <ExternalLink size={16} />
             </a>
-            <button
-              class="desktop-only"
-              title="Keyboard shortcuts (?)"
-              onClick={() => ctx.openModal({ kind: 'shortcuts' })}
-            >
-              <CircleQuestionMark size={14} />
-            </button>
           </div>
       </div>
 
@@ -249,8 +253,10 @@ export function ReadingView() {
                     href={currentItem()!.link ?? '#'}
                     target="_blank"
                     rel="noopener noreferrer"
+                    title="Open original (o)"
+                    aria-label="Open original"
                   >
-                    <ExternalLink size={14} />
+                    <ExternalLink size={16} />
                   </a>
                 </div>
               </Show>
@@ -270,10 +276,28 @@ export function ReadingView() {
             title="Previous article (k)"
             aria-label="Previous article"
           >
-            <ChevronLeft size={18} />
+            <ChevronLeft size={16} />
           </button>
         </Show>
         <div class="bottom-bar-center">
+          <button
+            class="bottom-bar-btn ranking-feedback"
+            onClick={() => setRankingFeedback('more')}
+            title={`More from ${feedName()}`}
+            aria-label={`More from ${feedName()}`}
+            aria-pressed={ctx.settings().feedRankingFeedback?.[currentItem()?.feedId ?? ''] === 'more'}
+          >
+            <ThumbsUp size={16} />
+          </button>
+          <button
+            class="bottom-bar-btn ranking-feedback"
+            onClick={() => setRankingFeedback('less')}
+            title={`Less from ${feedName()}`}
+            aria-label={`Less from ${feedName()}`}
+            aria-pressed={ctx.settings().feedRankingFeedback?.[currentItem()?.feedId ?? ''] === 'less'}
+          >
+            <ThumbsDown size={16} />
+          </button>
           <button
             class="bottom-bar-btn star"
             onClick={() => void toggleStarClick()}
@@ -281,17 +305,17 @@ export function ReadingView() {
             aria-pressed={currentItem()?.starred ?? false}
             aria-label={currentItem()?.starred ? 'Unstar' : 'Star'}
           >
-            <Star size={18} fill={currentItem()?.starred ? 'currentColor' : 'none'} />
+            <Star size={16} fill={currentItem()?.starred ? 'currentColor' : 'none'} />
           </button>
           <a
             class="bottom-bar-btn open-original"
             href={currentItem()?.link ?? '#'}
             target="_blank"
             rel="noopener noreferrer"
-            title="Open"
+            title="Open original (o)"
             aria-label="Open original"
           >
-            <ExternalLink size={18} />
+            <ExternalLink size={16} />
           </a>
         </div>
         <Show when={!singleItem()}>
@@ -302,7 +326,7 @@ export function ReadingView() {
             title="Next article (j)"
             aria-label="Next article"
           >
-            <ChevronRight size={18} />
+            <ChevronRight size={16} />
           </button>
         </Show>
       </div>
@@ -312,15 +336,17 @@ export function ReadingView() {
           class="reading-zone reading-zone-prev desktop-only"
           classList={{ ghosted: !hasPrev() }}
           onClick={() => hasPrev() && navigate(-1)}
+          title={hasPrev() ? 'Previous article (k)' : undefined}
         >
-          <ChevronLeft size={24} />
+          <ChevronLeft size={16} />
         </div>
         <div
           class="reading-zone reading-zone-next desktop-only"
           classList={{ ghosted: !hasNext() }}
           onClick={() => hasNext() && navigate(1)}
+          title={hasNext() ? 'Next article (j)' : undefined}
         >
-          <ChevronRight size={24} />
+          <ChevronRight size={16} />
         </div>
       </Show>
     </main>

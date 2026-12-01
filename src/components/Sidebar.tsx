@@ -1,7 +1,7 @@
 import { For, Show, createMemo } from 'solid-js';
 import { useApp } from '../state';
 import { LibraryActivity } from './LibraryActivity';
-import { Settings, Plus, Search, ChevronLeft, ChevronRight, TriangleAlert, Star, CircleDot, MoreHorizontal, GripVertical, ChartNoAxesCombined, RefreshCw } from 'lucide-solid';
+import { Settings, Plus, Search, ChevronLeft, ChevronRight, TriangleAlert, MoreHorizontal, GripVertical, ChartNoAxesCombined, RefreshCw } from 'lucide-solid';
 import { HelpIcon, LidoraMark } from './Icons';
 import { SIDEBAR_WIDTH_DEFAULT, SIDEBAR_WIDTH_MAX, SIDEBAR_WIDTH_MIN } from '../db/types';
 import { usesCollapsedFeedNavigation } from '../desktopLayout';
@@ -26,9 +26,6 @@ export function Sidebar(props: { onNavigate?: () => void }) {
   };
 
   const hasActiveTags = () => ctx.state.activeTags.length > 0;
-  const unreadOnly = () => ctx.state.readMode === 'unread';
-  const toggleUnreadOnly = () => void ctx.setReadMode(unreadOnly() ? 'all' : 'unread');
-  const unreadFilterLabel = () => ctx.state.starredOnly ? 'Unread filter is off while showing starred' : 'Show unread only';
 
   const visibleFeeds = createMemo(() => {
     const tags = ctx.state.activeTags;
@@ -90,17 +87,14 @@ export function Sidebar(props: { onNavigate?: () => void }) {
         <div class="sidebar-header">
           <a class="sidebar-wordmark" href="/" title="Lidora">lidora</a>
           <span class="library-update-status sidebar-update-status">
-            <Show when={ctx.state.view !== 'reading' && ctx.pendingUpdateLabel()}>
-              {(label) => <button type="button" class="library-update-action" aria-label={`${label()}, apply the latest article list`} onClick={() => void ctx.showPendingUpdates()}>{label()}</button>}
-            </Show>
-            <Show when={ctx.state.view !== 'reading'}><LibraryActivity /></Show>
+            <LibraryActivity />
           </span>
           <button
             class="sidebar-collapse desktop-only"
             title="Close sidebar"
             onClick={() => ctx.toggleSidebarDesktop()}
           >
-            <ChevronLeft size={14} />
+            <ChevronLeft size={16} />
           </button>
         </div>
 
@@ -113,7 +107,7 @@ export function Sidebar(props: { onNavigate?: () => void }) {
               aria-label="Add feed"
               onClick={() => ctx.openModal({ kind: 'add-feed' })}
             >
-              <Plus size={14} />
+              <Plus size={16} />
             </button>
             <Show when={ctx.feeds().length > 0}>
               <button
@@ -124,7 +118,7 @@ export function Sidebar(props: { onNavigate?: () => void }) {
                 aria-busy={refreshing()}
                 aria-label={refreshing() ? 'Refreshing feeds' : refreshLabel()}
               >
-                <RefreshCw size={14} />
+                <RefreshCw size={16} />
               </button>
             </Show>
           </div>
@@ -136,26 +130,6 @@ export function Sidebar(props: { onNavigate?: () => void }) {
                 type="button"
               >
                 all
-              </button>
-              <button
-                class={`tag-chip ${ctx.state.starredOnly ? 'active' : ''}`}
-                onClick={() => ctx.toggleStarFilter()}
-                type="button"
-                title="Toggle starred filter"
-                aria-label="Toggle starred filter"
-              >
-                <Star size={14} />
-              </button>
-              <button
-                class={`tag-chip read-chip ${unreadOnly() && !ctx.state.starredOnly ? 'active' : ''}`}
-                onClick={toggleUnreadOnly}
-                type="button"
-                title={unreadFilterLabel()}
-                aria-label="Show unread only"
-                aria-pressed={unreadOnly()}
-                disabled={ctx.state.starredOnly}
-              >
-                <CircleDot size={14} />
               </button>
               <For each={ctx.allTags()}>
                 {(tag) => (
@@ -199,7 +173,7 @@ export function Sidebar(props: { onNavigate?: () => void }) {
             aria-current={ctx.state.view === 'stats' ? 'page' : undefined}
             onClick={() => { ctx.openStats(); props.onNavigate?.(); }}
           >
-            <ChartNoAxesCombined size={14} />
+            <ChartNoAxesCombined size={16} />
             <span>Stats</span>
           </button>
           <button
@@ -207,7 +181,7 @@ export function Sidebar(props: { onNavigate?: () => void }) {
             title="Search / Command palette"
             onClick={() => ctx.openModal({ kind: 'palette' })}
           >
-            <Search size={14} />
+            <Search size={16} />
             <span>Palette</span>
           </button>
           <button
@@ -216,7 +190,7 @@ export function Sidebar(props: { onNavigate?: () => void }) {
             aria-current={ctx.state.view === 'settings' ? 'page' : undefined}
             onClick={() => { ctx.openSettings(); props.onNavigate?.(); }}
           >
-            <Settings size={14} />
+            <Settings size={16} />
             <span>Settings</span>
           </button>
           <button
@@ -235,6 +209,7 @@ export function Sidebar(props: { onNavigate?: () => void }) {
           class="sidebar-resizer desktop-only"
           role="separator"
           aria-label="Resize feeds sidebar"
+          title="Drag to resize"
           aria-orientation="vertical"
           aria-valuemin={SIDEBAR_WIDTH_MIN}
           aria-valuemax={SIDEBAR_WIDTH_MAX}
@@ -251,17 +226,17 @@ export function Sidebar(props: { onNavigate?: () => void }) {
       </Show>
 
       <div class="collapsed-rail" onClick={onCollapsedRailClick}>
-          <div class="collapsed-brand" data-updating={ctx.libraryUpdating() && ctx.state.view !== 'reading' ? 'true' : undefined}>
-            <Show when={ctx.libraryUpdating() && ctx.state.view !== 'reading'} fallback={<LidoraMark class="lidora-mark" size={20} />}>
+          <div class="collapsed-brand" title="Open sidebar" data-updating={ctx.libraryUpdating() ? 'true' : undefined}>
+            <Show when={ctx.libraryUpdating()} fallback={<LidoraMark class="lidora-mark" size={20} />}>
               <LibraryActivity />
             </Show>
             <span class="expand-icon">
-              <ChevronRight size={14} />
+              <ChevronRight size={16} />
             </span>
           </div>
           <div class="collapsed-actions-top" onClick={(e) => e.stopPropagation()}>
             <button class="collapsed-action" title="Add feed" onClick={() => ctx.openModal({ kind: 'add-feed' })}>
-              <Plus size={14} />
+              <Plus size={16} />
             </button>
             <Show when={ctx.feeds().length > 0}>
               <button
@@ -272,33 +247,13 @@ export function Sidebar(props: { onNavigate?: () => void }) {
                 aria-busy={refreshing()}
                 aria-label={refreshing() ? 'Refreshing feeds' : refreshLabel()}
               >
-                <RefreshCw size={14} />
+                <RefreshCw size={16} />
               </button>
             </Show>
           </div>
           <div class="collapsed-actions-bottom" onClick={(e) => e.stopPropagation()}>
-            <button
-              class="collapsed-action"
-              classList={{ active: ctx.state.starredOnly }}
-              title="Toggle starred filter"
-              aria-label="Toggle starred filter"
-              onClick={() => ctx.toggleStarFilter()}
-            >
-              <Star size={14} />
-            </button>
-            <button
-              class="collapsed-action"
-              classList={{ active: unreadOnly() && !ctx.state.starredOnly }}
-              title={unreadFilterLabel()}
-              aria-label="Show unread only"
-              aria-pressed={unreadOnly()}
-              disabled={ctx.state.starredOnly}
-              onClick={toggleUnreadOnly}
-            >
-              <CircleDot size={14} />
-            </button>
             <button class="collapsed-action" title="Search / Command palette" onClick={() => ctx.openModal({ kind: 'palette' })}>
-              <Search size={14} />
+              <Search size={16} />
             </button>
             <button
               class="collapsed-action"
@@ -308,7 +263,7 @@ export function Sidebar(props: { onNavigate?: () => void }) {
               aria-current={ctx.state.view === 'stats' ? 'page' : undefined}
               onClick={() => ctx.openStats()}
             >
-              <ChartNoAxesCombined size={14} />
+              <ChartNoAxesCombined size={16} />
             </button>
             <button
               class="collapsed-action"
@@ -318,7 +273,7 @@ export function Sidebar(props: { onNavigate?: () => void }) {
               aria-current={ctx.state.view === 'settings' ? 'page' : undefined}
               onClick={() => ctx.openSettings()}
             >
-              <Settings size={14} />
+              <Settings size={16} />
             </button>
             <button class="collapsed-action desktop-only" title="Keyboard shortcuts (?)" onClick={() => ctx.openModal({ kind: 'shortcuts' })}>
               <HelpIcon />
@@ -355,7 +310,7 @@ function FeedRow(props: FeedRowProps) {
         <span class="error-mark" data-error={removed() ? 'Publisher removed this feed (HTTP 410)' : error()} title={removed() ? 'Publisher removed this feed (HTTP 410)' : retryLabel() ?? 'Last refresh failed'}><TriangleAlert size={12} /></span>
       </Show>
       <button class="edit-btn" title={`Edit ${props.feed.title}`} onClick={(e) => { e.stopPropagation(); props.onEdit(); }}>
-        <MoreHorizontal size={14} />
+        <MoreHorizontal size={16} />
       </button>
     </div>
   );

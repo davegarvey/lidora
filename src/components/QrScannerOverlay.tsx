@@ -133,9 +133,10 @@ export function QrScannerOverlay(props: { onClose: (paired?: boolean) => void; o
       <button
         class="scanner-close"
         onClick={() => props.onClose(false)}
+        title="Close scanner"
         aria-label="Close scanner"
       >
-        <X size={24} />
+        <X size={16} />
       </button>
       <div class="scanner-viewfinder">
         <video ref={videoRef} class="scanner-video" autoplay playsinline muted aria-label="Camera view for QR code scanning" />

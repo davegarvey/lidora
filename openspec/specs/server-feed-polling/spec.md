@@ -7,7 +7,7 @@ This capability lets a Workers deployment poll the feeds that active synced acco
 ## Requirements
 
 ### Requirement: Polling is opt-in per deployment
-The Worker SHALL poll feeds and serve item sync only when its `FEED_POLLING` variable is `"true"` and a poll database is bound as `POLL_DB`. Node and Bun SHALL poll only when `SIFT_DATA_DIR` is configured and `FEED_POLLING=true`, using the separate local poll database. Polling state and items SHALL be stored in the poll database, not the sync database. `/sync/capabilities` SHALL report `items: true` only when polling is enabled and the poll database is available.
+The Worker SHALL poll feeds and serve item sync only when its `FEED_POLLING` variable is `"true"` and a poll database is bound as `POLL_DB`. Node and Bun SHALL poll only when `LIDORA_DATA_DIR` is configured and `FEED_POLLING=true`, using the separate local poll database. Polling state and items SHALL be stored in the poll database, not the sync database. `/sync/capabilities` SHALL report `items: true` only when polling is enabled and the poll database is available.
 
 #### Scenario: Polling disabled
 - **WHEN** `FEED_POLLING` is unset
@@ -20,7 +20,7 @@ The Worker SHALL poll feeds and serve item sync only when its `FEED_POLLING` var
 - **THEN** polling and item sync SHALL be disabled
 
 #### Scenario: Polling on Node or Bun
-- **WHEN** Node or Bun starts with `SIFT_DATA_DIR` configured and `FEED_POLLING=true`
+- **WHEN** Node or Bun starts with `LIDORA_DATA_DIR` configured and `FEED_POLLING=true`
 - **THEN** it SHALL use `sift-poll.sqlite` separately from `sift-sync.sqlite`
 - **AND** it SHALL check for due feeds every 10 minutes
 - **AND** `/sync/capabilities` SHALL report `items: true`
@@ -106,6 +106,8 @@ The server SHALL parse polled bodies with the client's feed parser and insert ea
 
 `GET /sync/items?after=<seq>` SHALL accept the same credentials as `/sync/pull`, apply its own per-key rate limit and send `Cache-Control: no-store`. It SHALL return up to 200 items with a sequence greater than `after` that belong to the caller's live subscriptions (limited to the 500 with the lowest feed IDs), each with the caller's `feed_id` and without the feed URL, ordered by sequence, together with `cursor` and `more`. When the page is full, `cursor` SHALL be the last returned sequence and `more` SHALL be true. Otherwise `cursor` SHALL be the highest sequence that existed when the request started and `more` SHALL be false. An item SHALL appear once per page even when the caller has several live feed rows with its URL.
 
+When `more` is false, the response SHALL include `covered`: one entry per feed ID among those same subscriptions whose URL the server is polling successfully, with `feed_id`, `polled_at` (the time the last poll outcome was recorded) and `next_poll_at`. A feed SHALL be covered only when its polling state has no consecutive failures, its last status is `200` or `304`, and its next poll is no more than 60 minutes overdue. Responses with `more` true SHALL NOT include `covered`.
+
 #### Scenario: Items for other accounts' feeds
 - **WHEN** new items exist only for feeds the caller does not subscribe to
 - **THEN** the response SHALL contain no items
@@ -114,6 +116,14 @@ The server SHALL parse polled bodies with the client's feed parser and insert ea
 #### Scenario: Invalid cursor
 - **WHEN** `after` is negative or not a number
 - **THEN** the server SHALL return `400`
+
+#### Scenario: Successfully polled feed is covered
+- **WHEN** the caller subscribes to a feed whose last poll returned `304` with no failures and whose next poll is in the future
+- **THEN** the final page SHALL list that feed ID in `covered` with its poll times
+
+#### Scenario: Failing or stalled feed is not covered
+- **WHEN** a subscribed feed's last poll failed, was deferred, returned `410`, has never been polled, or is more than 60 minutes overdue
+- **THEN** `covered` SHALL NOT list that feed ID
 
 ### Requirement: Clients fill gaps from server items
 
@@ -179,3 +189,78 @@ After storing the items from a `200` poll response, the poller SHALL record a SH
 #### Scenario: Feed body changes
 - **WHEN** a feed returns a body whose hash differs from the recorded hash
 - **THEN** the poll SHALL parse the body, store new items and record the new hash
+
+### Requirement: Migrate confirmed permanent feed redirects
+
+When two independent polls of a feed URL follow 301 or 308 responses to the same validated final URL, the server SHALL update live synced subscriptions that still reference the old URL, preserving their feed IDs and using the normal server timestamp for the URL field. It SHALL migrate the poll registry and retained items to the new URL without duplicating items. Cache hits SHALL NOT count as independent observations. Temporary redirects SHALL NOT change subscriptions.
+
+#### Scenario: A permanent destination is confirmed
+- **WHEN** two independent polls of one URL confirm the same 301 or 308 destination
+- **THEN** all live synced subscriptions still using the old URL SHALL be updated
+- **AND** the polling registry and retained items SHALL use the destination URL
+
+#### Scenario: User changes a URL before redirect confirmation
+- **WHEN** a subscription no longer references the old URL by the time the second redirect is confirmed
+- **THEN** the server SHALL leave that subscription unchanged
+
+### Requirement: Stop polling feeds removed with HTTP 410
+
+When a poll receives HTTP 410 from the upstream feed, it SHALL record the status and stop scheduling that URL for automatic polling. Daily registry maintenance SHALL NOT reactivate an existing URL marked removed.
+
+#### Scenario: Poll receives 410
+- **WHEN** an upstream feed returns HTTP 410
+- **THEN** the poller SHALL record status 410
+- **AND** SHALL NOT automatically request that URL again
+
+#### Scenario: Maintenance sees a removed feed
+- **WHEN** a live subscription still references a URL previously marked 410
+- **THEN** maintenance SHALL leave the URL stopped
+
+### Requirement: Browsers defer automatic refreshes to server polling
+
+The client SHALL record the `covered` list from the latest successful items pull, without persisting it across page loads, and treat a feed as covered while that list is less than 45 minutes old. Automatic refreshes SHALL NOT fetch a covered feed that has been fetched before. Manual refreshes and first fetches of new feeds SHALL fetch regardless of coverage.
+
+#### Scenario: Covered feed becomes due
+- **WHEN** a previously fetched feed reaches its automatic refresh time
+- **AND** the latest items pull, received 10 minutes ago, lists it as covered
+- **THEN** the scheduler SHALL NOT request `/feed` for it
+
+#### Scenario: Coverage lapses
+- **WHEN** no items pull has succeeded for more than 45 minutes
+- **THEN** the scheduler SHALL refresh due feeds as if no coverage had been reported
+
+#### Scenario: Feed not covered
+- **WHEN** a due feed is absent from the latest `covered` list
+- **THEN** the scheduler SHALL refresh it automatically as before
+
+#### Scenario: Manual refresh of a covered feed
+- **WHEN** the user refreshes a covered feed manually
+- **THEN** the client SHALL fetch it through `/feed`
+
+#### Scenario: Server without item sync
+- **WHEN** `/sync/capabilities` does not report `items: true`
+- **THEN** no feed SHALL be treated as covered
+
+### Requirement: Covered feeds record server poll times
+
+When coverage arrives, the client SHALL set a covered, previously fetched feed's last-fetched and source-fetched times to `polled_at` when that is later than its last-fetched time, and its next-check time to `next_poll_at`. It SHALL NOT change the feed's validators or learned interval.
+
+#### Scenario: Feed editor after server polls
+- **WHEN** the server polled a covered feed 5 minutes ago and the browser last fetched it 2 hours ago
+- **THEN** the feed SHALL report it was updated 5 minutes ago
+
+#### Scenario: Never-fetched feed listed as covered
+- **WHEN** a feed with no local fetch appears in `covered`
+- **THEN** its last-fetched time SHALL remain unset so that its first fetch still runs
+
+### Requirement: Scheduled sync pulls while active
+
+While the page is visible and the user is not idle, each scheduler tick SHALL run a sync pull if the last successful pull was at least 15 minutes earlier, and SHALL complete it before choosing which feeds to refresh. Devices without a sync key SHALL make no sync request.
+
+#### Scenario: Long-open active window
+- **WHEN** a synced window stays visible and in use for an hour
+- **THEN** the client SHALL pull at least every 15 minutes and insert server-polled items without fetching covered feeds
+
+#### Scenario: Local-only device
+- **WHEN** no sync key is stored
+- **THEN** scheduler ticks SHALL NOT request any `/sync/` route
