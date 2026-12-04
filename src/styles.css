@@ -1621,6 +1621,10 @@ a:hover { text-decoration: underline; }
   .river-header {
     position: static;
   }
+
+  .river-header .library-update-action {
+    display: none;
+  }
 }
 
 /* Swipe reveal container (touch-only via pointer events in JS). */
