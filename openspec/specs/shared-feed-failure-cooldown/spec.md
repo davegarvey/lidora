@@ -37,11 +37,11 @@ value when one is provided. Integer seconds and HTTP-date values SHALL be
 accepted, the resulting delay SHALL be capped at 24 hours, and an absent or
 unusable value SHALL use a 30-minute delay.
 
-Requests for the same URL received while its cooldown is active SHALL NOT
-contact the upstream server. When the cooldown status is transient and a
-retained successful representation exists, they SHALL receive that
-representation. Otherwise they SHALL return the recorded failure status with a
-`Retry-After` value describing the remaining delay.
+#### Scenario: A URL cooldown serves retained content or the recorded failure
+- **WHEN** another request for the URL arrives during cooldown
+- **THEN** requests for the same URL received while its cooldown is active SHALL NOT contact the upstream server
+- **AND** When the cooldown status is transient and a retained successful representation exists, they SHALL receive that representation
+- **AND** Otherwise they SHALL return the recorded failure status with a `Retry-After` value describing the remaining delay.
 
 #### Scenario: Failure provides a retry delay
 
@@ -111,9 +111,13 @@ in the existing feed cache rather than D1.
 
 ### Requirement: Apply an origin-wide cooldown to throttling and challenge responses
 
-When any Lidora upstream fetch path receives `429` or `419`, the proxy SHALL record a cooldown keyed by the normalized origin as well as preserving the existing URL-level failure state. Requests to any path or query on that origin SHALL not contact the upstream during the origin cooldown. A valid `Retry-After` SHALL be honored without being shortened. A `419` without a valid value SHALL use progressive backoff beginning at no less than six hours and increasing after repeated challenge responses, capped at 24 hours.
+When any Lidora upstream fetch path receives `429` or `419`, the proxy SHALL record a cooldown keyed by the normalized origin as well as preserving the existing URL-level failure state. Requests to any path or query on that origin SHALL not contact the upstream during the origin cooldown.
 
-When the upstream omits `Retry-After`, the proxy SHALL return a `Retry-After` value for its generated origin cooldown on the initial failure response and during later cooldown responses.
+#### Scenario: Retry timing for origin cooldowns
+- **WHEN** an upstream `429` or `419` activates an origin cooldown
+- **THEN** A valid `Retry-After` SHALL be honored without being shortened
+- **AND** A `419` without a valid value SHALL use progressive backoff beginning at no less than six hours and increasing after repeated challenge responses, capped at 24 hours
+- **AND** When the upstream omits `Retry-After`, the proxy SHALL return a `Retry-After` value for its generated origin cooldown on the initial failure response and during later cooldown responses.
 
 #### Scenario: Different URL arrives during a 429 cooldown
 

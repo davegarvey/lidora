@@ -6,7 +6,11 @@ Let readers move between articles from the reading view with previous and next c
 ## Requirements
 
 ### Requirement: Desktop chevron navigation
-Reading view SHALL display ◀ and ▶ chevrons in the left and right margin gutters respectively when there are prev/next articles available. Chevrons SHALL be vertically centered in the viewport. The margin strip from the reader pane's edge to the content edge SHALL act as the click/tap hit zone. Hit zones SHALL NOT extend beyond the reader pane or intercept input to adjacent panes such as the sidebar or article list. Chevrons SHALL be non-interactive (ghosted) at the first/last boundary and SHALL NOT appear when there is only one item in results.
+Reading view SHALL display ◀ and ▶ chevrons in the left and right margin gutters respectively when there are prev/next articles available. Chevrons SHALL be vertically centered in the viewport. Chevrons SHALL be non-interactive (ghosted) at the first/last boundary and SHALL NOT appear when there is only one item in results.
+
+#### Scenario: Reader gutter hit zones
+- **WHEN** the desktop reader shows navigation chevrons
+- **THEN** the margin strip from the reader pane's edge to the content edge SHALL act as the click/tap hit zone. Hit zones SHALL NOT extend beyond the reader pane or intercept input to adjacent panes such as the sidebar or article list.
 
 #### Scenario: Chevrons appear in margins when prev/next articles exist
 - **WHEN** user opens an article in reading view and there are items on both sides in the filtered results

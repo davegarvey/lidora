@@ -33,7 +33,12 @@ The client SHALL track work that may affect the selected list from fetch/sync or
 - **AND** the pending Show action SHALL remain available
 
 ### Requirement: Quiet feedback occupies existing chrome
-The client SHALL present neutral Header whisper feedback without adding vertical layout, overlaying articles or moving existing header controls. Library activity SHALL appear in existing mobile top-bar or desktop navigation chrome. The pending Show action SHALL appear in the article list header, between the list title and its toggles. The reading chrome SHALL NOT show library activity or pending list actions. Passive activity SHALL appear after 300 ms and, once visible, remain at least 300 ms. Completion SHALL clear quietly. The cue SHALL use no Mauve activity accent or percentage progress.
+The client SHALL present neutral Header whisper feedback without adding vertical layout, overlaying articles or moving existing header controls. Library activity SHALL appear in existing mobile top-bar or desktop navigation chrome. The pending Show action SHALL appear in the article list header, between the list title and its toggles. The reading chrome SHALL NOT show library activity or pending list actions.
+
+#### Scenario: Passive activity timing and appearance
+- **WHEN** a background library operation starts
+- **THEN** passive activity SHALL appear after 300 ms and, once visible, remain at least 300 ms. Completion SHALL clear quietly
+- **AND** The cue SHALL use no Mauve activity accent or percentage progress.
 
 #### Scenario: Fast background operation
 - **WHEN** background processing and reconciliation finish within 300 ms

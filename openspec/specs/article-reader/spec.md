@@ -7,7 +7,12 @@ Keep articles readable in the reading view by fitting embedded media to the read
 
 ### Requirement: Embedded media SHALL fit the reading column width
 
-During extraction, each `iframe`, `video`, and `embed` element SHALL be normalized so it renders within the reading column width without horizontal overflow, preserving its intrinsic aspect ratio. When the element has `width`/`height` attributes, the extracted element SHALL carry an inline style of `width:100%;height:auto;aspect-ratio:<w>/<h>`. When attributes are absent, the element SHALL fall back to `aspect-ratio:16/9`. In addition, the reading view CSS SHALL constrain `iframe`, `video`, and `embed` to `max-width:100%` as a safety net for any media the extractor does not process.
+During extraction, each `iframe`, `video`, and `embed` element SHALL be normalized so it renders within the reading column width without horizontal overflow, preserving its intrinsic aspect ratio. The reading view CSS SHALL constrain `iframe`, `video`, and `embed` to `max-width:100%` as a safety net for any media the extractor does not process.
+
+#### Scenario: Extracted media is fitted to the reading column
+- **WHEN** extraction processes an iframe, video or embed
+- **THEN** when the element has `width`/`height` attributes, the extracted element SHALL carry an inline style of `width:100%;height:auto;aspect-ratio:<w>/<h>`
+- **AND** When attributes are absent, the element SHALL fall back to `aspect-ratio:16/9`.
 
 #### Scenario: Article contains a YouTube embed with width/height attributes
 
@@ -44,7 +49,18 @@ When feed HTML contains a link labeled `Source` that resolves to the item's own 
 
 ### Requirement: Article HTML is sanitised before rendering
 
-The reading view SHALL pass every article body through an allowlist HTML sanitiser immediately before inserting it into the page. The sanitiser SHALL remove `script`, `style`, `form`, `object`, `svg` and `math` elements, every event-handler attribute, `id`, `class` and `name` attributes, and URLs with a `javascript:` scheme. It SHALL keep `figure`, `figcaption`, `picture`, `source`, `img` (with `src`, `srcset`, `alt`, `width`, `height` and `data-original-src`), `strong`, `em`, `small`, `b`, `i`, headings, lists, `blockquote`, `pre`, `code`, tables, and links with `href`, `target` and `rel`. Relative `/img?url=` proxy URLs SHALL be preserved. Inline `style` SHALL be kept only on `img`, `iframe`, `video` and `embed`. An `iframe` or `embed` SHALL be removed unless its `src` is an absolute `http:` or `https:` URL. Any element with a `target` SHALL render with `target="_blank"` and `rel="noopener noreferrer"`.
+The reading view SHALL pass every article body through an allowlist HTML sanitiser immediately before inserting it into the page.
+
+#### Scenario: Disallowed article markup is stripped
+- **WHEN** the reader sanitises an article body
+- **THEN** the sanitiser SHALL remove `script`, `style`, `form`, `object`, `svg` and `math` elements, every event-handler attribute, `id`, `class` and `name` attributes, and URLs with a `javascript:` scheme.
+
+#### Scenario: Allowed markup and media attributes are retained
+- **WHEN** the reader sanitises an article body
+- **THEN** the sanitiser SHALL keep `figure`, `figcaption`, `picture`, `source`, `img` (with `src`, `srcset`, `alt`, `width`, `height` and `data-original-src`), `strong`, `em`, `small`, `b`, `i`, headings, lists, `blockquote`, `pre`, `code`, tables, and links with `href`, `target` and `rel`
+- **AND** it SHALL preserve relative `/img?url=` proxy URLs and keep inline `style` only on `img`, `iframe`, `video` and `embed`
+- **AND** it SHALL remove an `iframe` or `embed` unless its `src` is an absolute `http:` or `https:` URL
+- **AND** any element with a `target` SHALL render with `target="_blank"` and `rel="noopener noreferrer"`
 
 #### Scenario: Inline event handler in an extracted image
 

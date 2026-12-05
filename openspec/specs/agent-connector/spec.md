@@ -14,7 +14,11 @@ Lidora SHALL use Better Auth and its MCP, OAuth provider, JWT and CIMD plugins f
 - **AND** missing secret configuration returns 503 for OAuth without disabling device sync
 
 ### Requirement: Convenient explicit approval
-Lidora SHALL preserve ten-minute single-use connection links and explicit consent across browsers. Each link SHALL have its own issuer `/oauth/c/<id>` and resource `/mcp/c/<id>`. The canonical issuer SHALL be `/oauth`. The library SHALL sign the authorization query before Lidora accepts an approval request. A connection SHALL identify an account without exposing its sync key. Provider sessions SHALL remain server-side. Approval by a master key or approval code SHALL remain available when the link cannot identify an account automatically.
+Lidora SHALL preserve ten-minute single-use connection links and explicit consent across browsers. Each link SHALL have its own issuer `/oauth/c/<id>` and resource `/mcp/c/<id>`. The canonical issuer SHALL be `/oauth`. The library SHALL sign the authorization query before Lidora accepts an approval request. A connection SHALL identify an account without exposing its sync key. Provider sessions SHALL remain server-side.
+
+#### Scenario: Connection does not identify an account
+- **WHEN** the link cannot identify an account automatically
+- **THEN** approval by a master key or approval code SHALL remain available
 
 #### Scenario: Fresh browser
 - **WHEN** a client starts authorization with an unused connection link in a browser without Lidora data
@@ -27,7 +31,29 @@ Lidora SHALL preserve ten-minute single-use connection links and explicit consen
 - **AND** a surviving connection record cannot be rebound to another account
 
 ### Requirement: Library credentials with immediate account control
-The library SHALL issue authorization codes, JWT access tokens and rotating refresh tokens, and validate PKCE and client authentication. Codes SHALL expire after ten minutes and access tokens after one hour. Every approved connection SHALL receive a refresh token: before the library processes an authorization request or client registration that includes `read` or `write` but not `offline_access`, Lidora SHALL add `offline_access`. Refresh tokens SHALL expire 365 days after issuance and rotate on every use. Each successful refresh SHALL extend the agent session to the expiry of the new refresh token, so a connection ends only after 365 days without a refresh. Lidora SHALL verify signatures, issuer, resource audience, expiry, granted scopes and the active account and grant for every authenticated request. Grant identities SHALL be isolated per approval. Settings revocation, account rotation and account deletion SHALL immediately invalidate both access and refresh credentials. A grant that is older than the authorization-code lifetime and has no unrevoked, unexpired refresh token SHALL stop authenticating and SHALL be omitted from agent listings, and scheduled cleanup SHALL remove it. The protocol revocation endpoint SHALL support refresh tokens. DPoP-bound access tokens SHALL not be advertised or accepted.
+The library SHALL issue authorization codes, JWT access tokens and rotating refresh tokens, and validate PKCE and client authentication. Codes SHALL expire after ten minutes and access tokens after one hour. Lidora SHALL verify signatures, issuer, resource audience, expiry, granted scopes and the active account and grant for every authenticated request. Grant identities SHALL be isolated per approval. DPoP-bound access tokens SHALL not be advertised or accepted.
+
+#### Scenario: Refresh token issuance and lifetime
+- **WHEN** an authorization request or client registration includes `read` or `write` and omits `offline_access`
+- **THEN** Lidora SHALL add `offline_access` before the library processes the request
+
+#### Scenario: An approved connection receives a rotating refresh token
+- **WHEN** a connection is approved or successfully refreshed
+- **THEN** the library SHALL issue a refresh token that expires 365 days after issuance
+- **AND** each use SHALL rotate the token, extending the session to the new expiry
+
+#### Scenario: Credential invalidation
+- **WHEN** the user revokes a grant in Settings, rotates their account key, or deletes their account
+- **THEN** the affected access and refresh credentials SHALL become invalid immediately
+
+#### Scenario: Unusable grants expire and are cleaned up
+- **WHEN** a grant older than the authorization-code lifetime has no unrevoked, unexpired refresh token
+- **THEN** the grant SHALL stop authenticating and be omitted from agent listings
+- **AND** scheduled cleanup SHALL remove it
+
+#### Scenario: Protocol revocation accepts a refresh token
+- **WHEN** a client submits a refresh token to the protocol revocation endpoint
+- **THEN** the endpoint SHALL support revoking it
 
 #### Scenario: Client requests only resource scopes
 - **WHEN** a client authorises with the client metadata and the `read write` scope used by Codex or ChatGPT, without `offline_access`
@@ -63,7 +89,12 @@ The library SHALL issue authorization codes, JWT access tokens and rotating refr
 - **AND** no OAuth credential is accepted by master-key-only operations
 
 ### Requirement: Intentional migration and bounded metadata fetching
-Migration SHALL remove the superseded custom OAuth tables and credentials and require existing OAuth clients to reconnect once. It SHALL preserve device sync, subscriptions and reading state. Provider persistence SHALL use checked-in SQL migrations. Client metadata fetching SHALL require HTTPS, public destinations, no redirects, bounded response bodies and timeouts, and shared origin pacing. Node and Bun SHALL pin validated DNS addresses; Workers SHALL combine public-address validation with the platform public Internet fetch restriction.
+Migration SHALL remove the superseded custom OAuth tables and credentials and require existing OAuth clients to reconnect once. It SHALL preserve device sync, subscriptions and reading state. Provider persistence SHALL use checked-in SQL migrations.
+
+#### Scenario: OAuth client metadata request
+- **WHEN** the provider fetches client metadata
+- **THEN** client metadata fetching SHALL require HTTPS, public destinations, no redirects, bounded response bodies and timeouts, and shared origin pacing
+- **AND** Node and Bun SHALL pin validated DNS addresses; Workers SHALL combine public-address validation with the platform public Internet fetch restriction.
 
 #### Scenario: Existing installation upgrades
 - **WHEN** the provider migration runs
@@ -231,7 +262,15 @@ When the consent request has no usable connection ID and the consent page's loca
 
 ### Requirement: Approval code fallback
 
-When the consent request has no usable connection ID, the consent screen SHALL show an 8-character, single-use approval code with a copy action, and a QR code of it for the in-app scanner. Under Settings → Agents, the app SHALL accept a pasted, typed or scanned code. It SHALL show the client name, redirect host and scopes before approving. When this device has no sync key, looking up a code (which precedes approving) SHALL turn sync on first. The consent page SHALL poll and redirect once a decision is made.
+When the consent request has no usable connection ID, the consent screen SHALL show an 8-character, single-use approval code with a copy action, and a QR code of it for the in-app scanner. Under Settings → Agents, the app SHALL accept a pasted, typed or scanned code. It SHALL show the client name, redirect host and scopes before approving.
+
+#### Scenario: Code lookup and completion
+- **WHEN** a user looks up an approval code on a device without a sync key
+- **THEN** looking up the code SHALL first enable sync, before any approval
+
+#### Scenario: The consent page waits for a decision
+- **WHEN** approval uses a fallback code
+- **THEN** the consent page SHALL poll and redirect once a decision is made
 
 #### Scenario: Approve by pasted code
 - **WHEN** the user copies the code from the consent page, pastes it into the installed app, and approves
@@ -331,16 +370,19 @@ Requests authenticated with an OAuth access token SHALL draw from per-token rate
 
 ### Requirement: Connect an agent screen
 
-Settings SHALL have an Agents section, separate from the Devices section, that shows only what connecting and managing agents needs:
+Settings SHALL have an Agents section, separate from the Devices section, with only the controls and information needed to connect and manage agents. It SHALL NOT mention sync keys, and SHALL NOT show the plain `/mcp` address or links to machine-readable documents.
 
-- one sentence of explanation and a Connect an agent button (see Single-use connection URLs)
-- when this device has no sync key, a note that agents use the copy of the subscriptions and reading progress stored on the Lidora server and that connecting one turns this on
-- a "Connected agents" heading followed by the connected agents (see Connected agent identity), each with inline rename and a Revoke that expands an inline confirmation within the agent's row
-- a "Have an approval code?" link that reveals code entry with a QR scan option
+#### Scenario: Agents settings content
+- **WHEN** the user opens Agents in Settings
+- **THEN** the section SHALL include one sentence of explanation and a Connect an agent button (see Single-use connection URLs)
+- **AND** when this device has no sync key, it SHALL explain that agents use the copy of subscriptions and reading progress on the Lidora server and that connecting one turns this on
+- **AND** a “Connected agents” heading SHALL precede the list (see Connected agent identity), with inline rename and a Revoke action that opens an inline confirmation in the agent’s row
+- **AND** a “Have an approval code?” link SHALL reveal code entry with a QR scan option
 
-It SHALL NOT mention sync keys, and SHALL NOT show the plain `/mcp` address or links to machine-readable documents.
-
-The connected-agents list SHALL show a loading state while it loads, "No agents connected" when it is empty, and an error with a Retry action when it fails to load. It SHALL reload after an agent is revoked. A failed rename or revoke SHALL be reported next to the list.
+#### Scenario: Connected agents list lifecycle
+- **WHEN** the app loads the list or the user manages a connected agent
+- **THEN** the connected-agents list SHALL show a loading state while it loads, "No agents connected" when it is empty, and an error with a Retry action when it fails to load. It SHALL reload after an agent is revoked
+- **AND** A failed rename or revoke SHALL be reported next to the list.
 
 #### Scenario: Connect with sync off
 - **WHEN** a user without a sync key activates Connect an agent
@@ -379,7 +421,11 @@ The connected-agents list SHALL show a loading state while it loads, "No agents 
 
 ### Requirement: Client-neutral setup instructions
 
-The setup instructions SHALL describe Lidora as a remote MCP server using the Streamable HTTP transport and OAuth, give the connection URL, ask the agent to add it as a server named "lidora" available across the user's projects and to start the sign-in, and ask agents that cannot change their own configuration to say where the user should add the URL and to repeat the URL with those directions. They SHALL NOT name particular clients, prescribe the user's sign-in steps, or ask the agent to fetch anything.
+The setup instructions SHALL describe Lidora as a remote MCP server using the Streamable HTTP transport and OAuth, give the connection URL, ask the agent to add it as a server named "lidora" available across the user's projects and to start the sign-in, and ask agents that cannot change their own configuration to say where the user should add the URL and to repeat the URL with those directions.
+
+#### Scenario: Instructions apply across clients
+- **WHEN** Lidora prepares setup instructions
+- **THEN** the instructions SHALL NOT name particular clients, prescribe the user’s sign-in steps, or ask the agent to fetch anything
 
 #### Scenario: Agent with a shell
 - **WHEN** the user pastes the instructions into a coding agent that can manage its MCP configuration

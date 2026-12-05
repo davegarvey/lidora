@@ -8,11 +8,20 @@ Show an article's lead image when Readability extraction drops it, by capturing 
 ### Requirement: Inject hero image when extracted body has no images
 When `extractArticle` produces HTML whose images do not include the hero image URL AND whose images are all banner-proportioned or absent, the system SHALL inject a hero `<img>` element as the first child of `<body>`. When the HTML contains any non-banner-proportioned `<img>`, the system SHALL NOT modify the HTML.
 
-The hero URL SHALL be selected from a three-tier chain: (1) the `og:image` URL, absolutified against the article URL when relative; (2) if absent, the feed `thumbnail` URL; (3) if absent, the first high-signal image in the original document. A tier SHALL yield a URL only when it is an absolute `http(s)` URL; otherwise the chain SHALL fall through to the next tier, and SHALL yield no hero if no tier qualifies.
+#### Scenario: Choose the first usable hero URL
+- **WHEN** the extractor selects a hero image
+- **THEN** the hero URL SHALL be selected from a three-tier chain: (1) the `og:image` URL, absolutified against the article URL when relative; (2) if absent, the feed `thumbnail` URL; (3) if absent, the first high-signal image in the original document
+- **AND** A tier SHALL yield a URL only when it is an absolute `http(s)` URL; otherwise the chain SHALL fall through to the next tier, and SHALL yield no hero if no tier qualifies.
 
-The high-signal image SHALL be the first `<img>` in document order, scanned BEFORE `Readability.parse()` is invoked (Readability mutates the document in place), with a parseable absolute `http(s)` `src` that has an ancestor `main`/`article` element, OR a `srcset` containing a `2x` descriptor token (matching `(?:^|\s)2x(?:\s|$)` — not a substring), OR `width` and `height` attributes both ≥ 200.
+#### Scenario: Select a high-signal image from the original document
+- **WHEN** the extractor looks for an in-page fallback
+- **THEN** before `Readability.parse()` mutates the document, the extractor SHALL scan images in document order
+- **AND** it SHALL choose the first `<img>` with a parseable absolute HTTP(S) `src` and at least one qualifying signal
+- **AND** the qualifying signals SHALL be a `main` or `article` ancestor, a `srcset` with a standalone `2x` descriptor matching `(?:^|\s)2x(?:\s|$)`, or `width` and `height` attributes both at least 200
 
-An existing `<img>` SHALL block injection only when it matches the hero URL: `data-original-src` SHALL be compared with exact string equality, and when `data-original-src` is absent the `/img?url=` src SHALL be stripped of its prefix and decoded with a non-throwing `decodeURIComponent` before comparison (a decode failure SHALL mean no match).
+#### Scenario: Match the original hero URL in the extracted HTML
+- **WHEN** the extractor checks whether the body already contains the hero image
+- **THEN** an existing `<img>` SHALL block injection only when it matches the hero URL: `data-original-src` SHALL be compared with exact string equality, and when `data-original-src` is absent the `/img?url=` src SHALL be stripped of its prefix and decoded with a non-throwing `decodeURIComponent` before comparison (a decode failure SHALL mean no match).
 
 #### Scenario: OG image available, no images in body
 - **WHEN** the article HTML contains `<meta property="og:image" content="https://example.com/hero.jpg">` AND the Readability output contains no `<img>` elements

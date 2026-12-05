@@ -24,7 +24,11 @@ The database SHALL have an `itemBodies` object store keyed by article ID, holdin
 
 ### Requirement: Version 10 is the schema baseline
 
-`DB_VERSION` SHALL be 12. The upgrade handler SHALL create the version 12 layout directly for a new database, migrate a version 11 database in place by adding the `items.by-feed-created` index, migrate a version 10 database by adding the `items.by-last-seen` and `items.by-feed-created` indexes and stamping existing items with the migration time, and retain the version 9 body-splitting path while stamping its items and adding both indexes. It SHALL delete every object store and recreate the version 12 layout, empty, for a database older than version 9. The handler SHALL NOT contain upgrade steps for versions 2 to 8, and code outside the upgrade handler SHALL read only the current layout.
+`DB_VERSION` SHALL be 12. The upgrade handler SHALL delete every object store and recreate the version 12 layout, empty, for a database older than version 9. The handler SHALL NOT contain upgrade steps for versions 2 to 8, and code outside the upgrade handler SHALL read only the current layout.
+
+#### Scenario: Upgrade supported databases to version 12
+- **WHEN** a database is new or is at version 9, 10 or 11
+- **THEN** the upgrade handler SHALL create the version 12 layout directly for a new database, migrate a version 11 database in place by adding the `items.by-feed-created` index, migrate a version 10 database by adding the `items.by-last-seen` and `items.by-feed-created` indexes and stamping existing items with the migration time, and retain the version 9 body-splitting path while stamping its items and adding both indexes.
 
 #### Scenario: New database
 - **WHEN** a new database is opened
@@ -54,7 +58,11 @@ The database SHALL have an `itemBodies` object store keyed by article ID, holdin
 - **THEN** every object store SHALL be deleted and the version 12 layout SHALL be created empty
 
 ### Requirement: The version 9 upgrade drops bodies within one transaction
-The upgrade SHALL run inside the version-change transaction and SHALL walk `items` with a cursor, holding at most one article record at a time rather than loading the library into memory. For each record with `html` or `extractedHtml` it SHALL rewrite the article record without those fields. It SHALL NOT write any record to `itemBodies`, because reading every stored body to copy it takes about 2.5 times as long as stripping it (75.5 s against 29.7 s on a library of 30,000 articles). If the upgrade fails, the transaction SHALL abort and the database SHALL remain at version 9.
+The upgrade SHALL run inside the version-change transaction and SHALL walk `items` with a cursor, holding at most one article record at a time rather than loading the library into memory. For each record with `html` or `extractedHtml` it SHALL rewrite the article record without those fields. If the upgrade fails, the transaction SHALL abort and the database SHALL remain at version 9.
+
+#### Scenario: Version 9 bodies are discarded without copying
+- **WHEN** the version 9 upgrade strips article bodies
+- **THEN** the upgrade SHALL NOT write any record to `itemBodies`. Copying every stored body took about 2.5 times as long as stripping it (75.5 s against 29.7 s on a library of 30,000 articles).
 
 #### Scenario: Bodies are dropped and records are stripped
 - **WHEN** a version 9 article has `html` and `extractedHtml`

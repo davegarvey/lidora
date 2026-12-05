@@ -247,7 +247,17 @@ All server-side timestamps SHALL come from a monotonic wall clock in the `counte
 
 ### Requirement: Push protocol with PATCH semantics
 
-The system SHALL provide a `POST /sync/push` endpoint that accepts a batch of local changes with PATCH semantics. Payloads SHALL NOT carry client-supplied timestamps: every field value is stamped by the server with the batch's monotonic time, so the server is the only clock in the system. A payload containing per-field `at` wrappers (the legacy `{ value, at }` shape) SHALL be rejected with HTTP 400. `row_at` SHALL be stamped with the same server batch time as the field stamps, so rows are delivered in arrival order and exactly once per batch that touched them. Because all stamps in a batch are equal, the `deleted` field SHALL use a tie-break rule: a tombstone (`deleted: 1`) SHALL win against an equal stamp, so an in-batch subscribe followed by a delete leaves no live row. Note: several scenarios below retain their legacy names (required by the archive workflow) but their content describes the new bare-value contract.
+The system SHALL provide a `POST /sync/push` endpoint that accepts a batch of local changes with PATCH semantics. Payloads SHALL NOT carry client-supplied timestamps: every field value is stamped by the server with the batch's monotonic time, so the server is the only clock in the system. `row_at` SHALL be stamped with the same server batch time as the field stamps, so rows are delivered in arrival order and exactly once per batch that touched them.
+
+#### Scenario: Legacy timestamp wrapper is rejected
+- **WHEN** a push payload includes a per-field `{ value, at }` wrapper
+- **THEN** the server SHALL respond with HTTP 400
+
+#### Scenario: Deletion wins a batch timestamp tie
+- **WHEN** a tombstone (`deleted: 1`) and a live value have the same batch timestamp
+- **THEN** the tombstone SHALL win, so an in-batch subscribe followed by a delete leaves no live row
+
+<!-- Existing scenario names are retained for archive compatibility. Their content describes the bare-value contract. -->
 
 #### Scenario: Successful push
 - **WHEN** a client posts a push payload containing feeds and flags with bare field values (no `at` wrapper)
@@ -435,7 +445,11 @@ The server SHALL NOT set `Access-Control-Allow-Origin` on any `/sync/*` route, a
 
 ### Requirement: First-time setup ordering
 
-**MODIFIED** — first-time setup must be non-destructive: when a user enables sync or pairs a device that already has local state, the system SHALL perform an initial sync that preserves existing group state while incorporating the device's local-only data. The client SHALL pull all server state (`since=0`) first, then push only the local feeds and flags that do not already exist on the server, then apply the pulled server state locally. This applies to every first-time setup, including re-enable with a fresh key, regardless of any previously stored `lastSyncAt`.
+When a user enables sync or pairs a device with existing local data, the initial sync SHALL preserve the group’s state and incorporate the device’s local-only data. The client SHALL pull all server state (`since=0`) first, then push only the local feeds and flags that do not already exist on the server, then apply the pulled server state locally.
+
+#### Scenario: First-time setup ignores a prior sync timestamp
+- **WHEN** a client performs first-time setup, including re-enabling sync with a fresh key
+- **THEN** it SHALL pull, push and apply in the required order regardless of any previously stored `lastSyncAt`
 
 #### Scenario: First-time enable on a device with local data
 - **WHEN** the user enables sync for the first time
@@ -507,7 +521,12 @@ The server SHALL NOT set `Access-Control-Allow-Origin` on any `/sync/*` route, a
 
 ### Requirement: Sync aggregate feed-reading statistics
 
-When sync is enabled, the system SHALL synchronize per-feed lifetime statistics as small aggregate records scoped to the sync key. The aggregate records SHALL contain counters and feed identity metadata only; they SHALL NOT contain article content or a detailed reading event log. The server SHALL retain a monotonic per-item `everRead` bit in the existing synced flag state solely to deduplicate lifetime reads. Statistics SHALL use a dedicated authenticated push/pull path and cursor rather than the ordinary feed/flag cursor.
+When sync is enabled, the system SHALL synchronize per-feed lifetime statistics as small aggregate records scoped to the sync key. The aggregate records SHALL contain counters and feed identity metadata only; they SHALL NOT contain article content or a detailed reading event log.
+
+#### Scenario: Statistics transport and deduplication
+- **WHEN** a sync-enabled client exchanges statistics
+- **THEN** statistics SHALL use a dedicated authenticated push/pull path and cursor
+- **AND** the server SHALL retain a monotonic per-item `everRead` bit in the existing synced flag state solely to deduplicate lifetime reads
 
 #### Scenario: Statistics pull includes aggregate statistics
 
@@ -529,9 +548,17 @@ When sync is enabled, the system SHALL synchronize per-feed lifetime statistics 
 
 ### Requirement: Server is authoritative for synced aggregate values
 
-The server SHALL maintain one aggregate statistics record per sync key and feed identity. The `totalSeen` counter SHALL be merged by taking the maximum of the stored and incoming observed-volume snapshots. The server SHALL derive the synced `readOnce` counter from its monotonic per-item `everRead` state rather than merging client read counts by last-write-wins or simple maximum. A lower incoming `totalSeen` snapshot SHALL NOT reduce the server value, and a client SHALL adopt higher server values when they are pulled. The server SHALL maintain `totalSeen >= readOnce` for derived-metric safety.
+The server SHALL maintain one aggregate statistics record per sync key and feed identity. The `totalSeen` counter SHALL be merged by taking the maximum of the stored and incoming observed-volume snapshots. The server SHALL derive the synced `readOnce` counter from its monotonic per-item `everRead` state rather than merging client read counts by last-write-wins or simple maximum.
 
-A statistics push response SHALL identify every submitted once-read marker as acknowledged, regardless of whether the marker caused the server's false-to-true transition. A client SHALL retain unacknowledged markers as pending local contributions while adopting the server aggregate.
+#### Scenario: Volume snapshots do not reduce the stored total
+- **WHEN** the server merges a volume snapshot or a client pulls an aggregate
+- **THEN** A lower incoming `totalSeen` snapshot SHALL NOT reduce the server value, and a client SHALL adopt higher server values when they are pulled
+- **AND** The server SHALL maintain `totalSeen >= readOnce` for derived-metric safety.
+
+#### Scenario: Once-read marker acknowledgement
+- **WHEN** a client pushes once-read markers and adopts the server aggregate
+- **THEN** A statistics push response SHALL identify every submitted once-read marker as acknowledged, regardless of whether the marker caused the server's false-to-true transition
+- **AND** A client SHALL retain unacknowledged markers as pending local contributions while adopting the server aggregate.
 
 #### Scenario: Lower offline volume snapshot does not regress history
 
@@ -558,7 +585,11 @@ A statistics push response SHALL identify every submitted once-read marker as ac
 
 ### Requirement: Server deduplicates synced lifetime reads
 
-For each canonical item identity in a sync group, the server SHALL retain an `everRead` marker that changes from false to true at most once. A current read push or a supported historical-read marker push SHALL set the marker and increase the owning feed's `readOnce` aggregate only when the marker was previously false. The marker transition and aggregate update SHALL be atomic. An unread push SHALL change only the current read state and SHALL never clear the marker or decrement the aggregate. Clients SHALL NOT submit an authoritative `readOnce` value for normal server merging.
+For each canonical item identity in a sync group, the server SHALL retain an `everRead` marker that changes from false to true at most once. A current read push or a supported historical-read marker push SHALL set the marker and increase the owning feed's `readOnce` aggregate only when the marker was previously false. The marker transition and aggregate update SHALL be atomic.
+
+#### Scenario: Current read state and lifetime reads stay independent
+- **WHEN** a client submits a normal flag push
+- **THEN** an unread push SHALL change only the current read state and SHALL never clear the marker or decrement the aggregate. Clients SHALL NOT submit an authoritative `readOnce` value for normal server merging.
 
 #### Scenario: First accepted read increments the group aggregate
 
@@ -1040,9 +1071,21 @@ After a device completes first-time pairing and applies the synchronized subscri
 
 ### Requirement: Authenticated account deletion
 
-The server SHALL provide `DELETE /sync/account`, authenticated with the master sync key, that deletes the caller's account: the `users` row and every row keyed by that sync key in `feeds`, `flags`, `feed_stats`, `tokens` and `pairing_codes` (device and agent codes), and the `rate_limits` rows whose scope embeds the key. The deletes SHALL run in one atomic batch and the route SHALL respond `204`. Agent tokens, agent pairing codes and the master key SHALL be rejected on the next request. Rows that are not keyed by a sync key (`counters`, `feed_fetch_failures`, `upstream_origin_policy`) SHALL NOT be changed. Agent tokens SHALL be rejected with `401` on this route.
+The server SHALL provide `DELETE /sync/account`, authenticated with the master sync key, that deletes the caller's account: the `users` row and every row keyed by that sync key in `feeds`, `flags`, `feed_stats`, `tokens` and `pairing_codes` (device and agent codes), and the `rate_limits` rows whose scope embeds the key. The deletes SHALL run in one atomic batch and the route SHALL respond `204`.
 
-The route SHALL be rate-limited per sync key (10 requests per hour) before any data is changed. A repeat request with a key that has been deleted SHALL change no data and SHALL be rejected with `401`, as for any key the server does not know. The server SHALL NOT log the key or any deleted row.
+#### Scenario: Account deletion invalidates credentials
+- **WHEN** a deleted account’s master key, agent token or agent pairing code is used again
+- **THEN** the credential SHALL be rejected on the next request
+
+#### Scenario: Account deletion protects unrelated records
+- **WHEN** the server deletes an account
+- **THEN** rows outside the sync-key scope (`counters`, `feed_fetch_failures`, `upstream_origin_policy`) SHALL NOT change
+- **AND** the server SHALL NOT log the key or any deleted row
+
+#### Scenario: Account deletion checks authentication and rate limits
+- **WHEN** a client requests account deletion
+- **THEN** the route SHALL be rate-limited to 10 requests per hour per sync key before any data changes
+- **AND** the route SHALL reject agent tokens and unknown keys with `401` without changing data, including when a deleted key is submitted again
 
 #### Scenario: Account deleted
 - **WHEN** a client calls `DELETE /sync/account` with a valid master key
@@ -1089,9 +1132,17 @@ The route SHALL be rate-limited per sync key (10 requests per hour) before any d
 
 ### Requirement: Retention of rotated and inactive accounts
 
-The daily cron SHALL delete, with the rows account deletion covers, each account that was rotated away (`rotated_at`) more than 30 days ago and each account that has had no sync activity for 365 days. Inactivity SHALL be measured from `last_active_at`, or from `created_at` when `last_active_at` is null. A rotated account SHALL be handled only by the rotation rule. `rate_limits` rows SHALL be left to the cron's existing 24-hour cleanup, which runs first. Each account SHALL be deleted in its own atomic batch, and one run SHALL delete at most 50 accounts, rotated accounts first; later runs SHALL delete the remainder. A failure to delete one account SHALL NOT stop the run from attempting the others.
+The daily cron SHALL delete, with the rows account deletion covers, each account that was rotated away (`rotated_at`) more than 30 days ago and each account that has had no sync activity for 365 days. Inactivity SHALL be measured from `last_active_at`, or from `created_at` when `last_active_at` is null. A rotated account SHALL be handled only by the rotation rule.
 
-Rotation never moves data and rejects the old key at once, so a device adopts the new key only by pairing again with a code from a device that holds it, and nothing reads the old rows. The 30-day period is a grace period before erasure, not a window for devices to adopt the new key.
+#### Scenario: Retention cleanup processes a bounded batch
+- **WHEN** the daily cron runs account retention
+- **THEN** `rate_limits` rows SHALL be left to the cron's existing 24-hour cleanup, which runs first
+- **AND** Each account SHALL be deleted in its own atomic batch, and one run SHALL delete at most 50 accounts, rotated accounts first; later runs SHALL delete the remainder
+- **AND** A failure to delete one account SHALL NOT stop the run from attempting the others.
+
+#### Scenario: Re-pairing after rotation
+- **WHEN** a device needs to resume syncing after its key has been rotated
+- **THEN** it SHALL pair again with a code from a device that holds the new key. Rotation never moves data and rejects the old key at once. Nothing reads the old rows during the 30-day grace period before erasure.
 
 #### Scenario: Inactive account
 - **WHEN** the cron runs and an account's last activity was 366 days ago
@@ -1122,7 +1173,13 @@ Rotation never moves data and rejects the old key at once, so a device adopts th
 
 ### Requirement: A rejected sync key is not retried
 
-When a sync request receives `401`, the client SHALL fail that request once, without retrying it, with the message "The server no longer recognises this sync key. Join from another device again, or stop syncing on this device." It SHALL record the message as the last sync error and show it in the Devices section of Settings. Until a sync request succeeds or sync is disabled, the client SHALL NOT start focus, online or visibility pulls or debounced pushes; an explicit action (Sync now, a manual refresh) SHALL still try once. Changes made meanwhile SHALL stay queued. Disabling sync SHALL clear the recorded error.
+When a sync request receives `401`, the client SHALL fail that request once, without retrying it, with the message "The server no longer recognises this sync key. Join from another device again, or stop syncing on this device." It SHALL record the message as the last sync error and show it in the Devices section of Settings.
+
+#### Scenario: Background sync pauses after rejection
+- **WHEN** the client has a recorded sync-key rejection
+- **THEN** until a sync request succeeds or sync is disabled, the client SHALL NOT start focus, online or visibility pulls or debounced pushes; an explicit action (Sync now, a manual refresh) SHALL still try once
+- **AND** Changes made meanwhile SHALL stay queued
+- **AND** Disabling sync SHALL clear the recorded error.
 
 #### Scenario: Account deleted on another device
 - **WHEN** a paired device syncs after another device deleted the account
@@ -1142,7 +1199,17 @@ When a sync request receives `401`, the client SHALL fail that request once, wit
 
 ### Requirement: Delete sync data from Settings
 
-When this device has a sync key, the Server data section SHALL offer a "Delete data from the server" action behind a danger confirmation dialog. The dialog SHALL state that the synced subscriptions, flags, statistics and agent access are deleted from the server, that other paired devices will stop syncing, and that reading data on this device is kept. On confirmation the client SHALL call `DELETE /sync/account` and, when it succeeds, call `disableSync()` and show the Devices section. A `401` response SHALL count as success, because the server no longer holds the account. Any other failure SHALL leave sync enabled and keep the dialog open with "Couldn't delete the data from the server. Try again." If the deletion succeeds but turning sync off locally fails, the dialog SHALL stay open and state that the data was deleted from the server and that the user should stop syncing on this device. Local feeds, items, flags and statistics SHALL NOT be changed.
+When this device has a sync key, the Server data section SHALL offer a "Delete data from the server" action behind a danger confirmation dialog. The dialog SHALL state that the synced subscriptions, flags, statistics and agent access are deleted from the server, that other paired devices will stop syncing, and that reading data on this device is kept.
+
+#### Scenario: Confirmed deletion and server response
+- **WHEN** the user confirms deletion
+- **THEN** on confirmation the client SHALL call `DELETE /sync/account` and, when it succeeds, call `disableSync()` and show the Devices section
+- **AND** A `401` response SHALL count as success, because the server no longer holds the account. Any other failure SHALL leave sync enabled and keep the dialog open with "Couldn't delete the data from the server. Try again."
+
+#### Scenario: Local cleanup after server deletion
+- **WHEN** the client completes server deletion or receives `401` for an already-deleted account
+- **THEN** local feeds, items, flags and statistics SHALL NOT change
+- **AND** if turning sync off locally fails, the dialog SHALL stay open and state that the data was deleted from the server and the user should stop syncing on this device
 
 #### Scenario: Deletion confirmed
 - **WHEN** the user confirms Delete data from the server
@@ -1172,7 +1239,25 @@ When this device has a sync key, the Server data section SHALL offer a "Delete d
 
 ### Requirement: Regeneration rotates the key and preserves local state
 
-Regenerating the sync key (without disabling sync) SHALL preserve local feeds, items, flags and statistics, and SHALL upload them to the new account. Settings SHALL present regeneration as "Sign out other devices and agents" in the Server data section. The client SHALL generate a new key, record the old and new key as a pending rotation in the IndexedDB `meta` store, and call `POST /sync/rotate` with the old key in the `X-Sync-Key` header and the new key in the body. The server registers the new key and marks the old key's account rotated in one batch. The client SHALL store the new key only after the rotation succeeds. A retry SHALL reuse the pending pair while its old key matches the stored key. After success the client SHALL clear the pending rotation, `lastSyncAt`, the statistics and items cursors, the server offset and the dirty set, and SHALL run first-time setup with the new key. A `401` is never recovered by registering: a key the server rejects stays rejected, and the client handles it as defined by the requirement "A rejected sync key is not retried".
+Regenerating the sync key (without disabling sync) SHALL preserve local feeds, items, flags and statistics, and SHALL upload them to the new account. Settings SHALL present regeneration as "Sign out other devices and agents" in the Server data section.
+
+#### Scenario: Persist the pending rotation before sending it
+- **WHEN** the user starts key regeneration
+- **THEN** the client SHALL generate a new key, record the old and new key as a pending rotation in the IndexedDB `meta` store, and call `POST /sync/rotate` with the old key in the `X-Sync-Key` header and the new key in the body
+- **AND** The server registers the new key and marks the old key's account rotated in one batch
+- **AND** The client SHALL store the new key only after the rotation succeeds.
+
+#### Scenario: Retry a pending rotation
+- **WHEN** the user retries rotation and the pending old key matches the stored key
+- **THEN** the client SHALL reuse the pending old and new key pair
+
+#### Scenario: Initialize sync with the new key
+- **WHEN** key rotation succeeds
+- **THEN** after success the client SHALL clear the pending rotation, `lastSyncAt`, the statistics and items cursors, the server offset and the dirty set, and SHALL run first-time setup with the new key.
+
+#### Scenario: Do not register a rejected key
+- **WHEN** the rotation receives `401`
+- **THEN** the client SHALL handle the rejection as defined by “A rejected sync key is not retried”, without registering the key
 
 #### Scenario: User regenerates the key
 - **WHEN** the user activates "Sign out other devices and agents" and confirms
@@ -1210,7 +1295,12 @@ Regenerating the sync key (without disabling sync) SHALL preserve local feeds, i
 
 ### Requirement: Rotation revokes a lost or stolen device's key
 
-The system SHALL provide no key revocation other than rotation. The only remediation for a stolen device is to regenerate the key on a trusted device and pair the other devices again. Rotation SHALL take effect at once: the server SHALL reject the old key and every agent token minted under it with `401`, and `POST /sync/register` SHALL refuse to register the old key while its rotated account exists (`403`). `POST /sync/rotate` SHALL reject a new key that already has an account with `409`. Rotation does not move data on the server; the old account's rows stay on the server, unreadable through the API, until the daily cron deletes them 30 days after rotation. The rotating device repopulates the new account from its local library.
+The system SHALL provide no key revocation other than rotation. The only remediation for a stolen device is to regenerate the key on a trusted device and pair the other devices again. Rotation SHALL take effect at once: the server SHALL reject the old key and every agent token minted under it with `401`, and `POST /sync/register` SHALL refuse to register the old key while its rotated account exists (`403`). `POST /sync/rotate` SHALL reject a new key that already has an account with `409`.
+
+#### Scenario: Data remains scoped to the old account until erasure
+- **WHEN** the key is rotated
+- **THEN** the old account’s data SHALL stay on the server and be unreadable through the API until daily cleanup deletes it after 30 days
+- **AND** rotation SHALL move no server data, and the rotating device SHALL repopulate the new account from its local library
 
 #### Scenario: User regenerates key after device loss
 - **WHEN** the user opens Settings → Server data on a trusted device
@@ -1337,7 +1427,12 @@ The Devices section SHALL offer a Join from another device card with a "Pairing 
 
 ### Requirement: Pair link results
 
-When the app starts with a `?pair=<code>` query, the system SHALL remove the query from the URL and show the outcome in the Devices section, not in a dialog. When this device has no sync key, the system SHALL redeem the code and pair. When this device already has a sync key, the system SHALL NOT redeem the code; it SHALL show the Devices section with the "Join a different sync instead" panel expanded, the code filled in and the warning that joining leaves the current sync, so that switching syncs needs the user to confirm with Pair.
+When the app starts with a `?pair=<code>` query, the system SHALL remove the query from the URL and show the outcome in the Devices section, not in a dialog. When this device has no sync key, the system SHALL redeem the code and pair.
+
+#### Scenario: Pair link cannot silently switch sync groups
+- **WHEN** the app starts with a pair link and the device already has a sync key
+- **THEN** the app SHALL leave the code unredeemed and expand “Join a different sync instead” in Devices with the code filled in
+- **AND** the panel SHALL warn that joining leaves the current sync and require the user to confirm by selecting Pair
 
 #### Scenario: Pair link succeeds
 - **WHEN** a device without a sync key opens a pair link and the code is redeemed successfully

@@ -6,7 +6,12 @@ Keep the reader's place in the article list when they return from reading, resto
 ## Requirements
 
 ### Requirement: River restores focus to previously viewed item
-When returning to the river, the app SHALL restore focus to the previously opened article if it remains eligible. If Unread mode excludes that article because it is read, focus SHALL move to the next remaining article in the previously displayed order, or the previous remaining article when no next article exists. An empty list SHALL have no focused article. All mode SHALL preserve restoration to the opened article. Other missing-item cases SHALL preserve existing behaviour without focusing an unrelated filtered-out item.
+When returning to the river, the app SHALL restore focus to the previously opened article if it remains eligible, including in All mode. If Unread mode excludes that article because it is read, focus SHALL move to the next remaining article in the previously displayed order, or the previous remaining article when no next article exists.
+
+#### Scenario: Empty lists and missing articles
+- **WHEN** the river cannot restore focus to a previously opened article
+- **THEN** an empty list SHALL have no focused article
+- **AND** other missing-item cases SHALL preserve existing behaviour without focusing an unrelated filtered-out item
 
 #### Scenario: Return in All mode
 - **WHEN** the reader returns from an article still eligible in All mode

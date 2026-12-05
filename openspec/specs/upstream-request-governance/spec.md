@@ -40,7 +40,11 @@ The scheduler SHALL distribute automatic feed refreshes over time using a stable
 
 Every upstream HTTP request initiated by Lidora through feed, article, image, discovery, and MCP functionality SHALL use the same origin-scoped request policy. The policy key SHALL consist of the normalized scheme, hostname, and effective port, independent of path and query. Every redirect destination SHALL pass through the policy for its destination origin.
 
-The policy SHALL enforce a configured minimum spacing between request starts across the Worker deployment and a bounded in-flight request limit within each runtime. Concurrent requests for the same complete URL SHALL be coalesced where their request semantics match. If a request cannot obtain a slot within the configured queue bound, Lidora SHALL return a local `429` response with `Retry-After` and SHALL not contact the upstream origin.
+#### Scenario: Shared origin budget, coalescing and queue bound
+- **WHEN** upstream requests compete for slots
+- **THEN** the policy SHALL enforce a configured minimum spacing between request starts across the Worker deployment and a bounded in-flight request limit within each runtime
+- **AND** Concurrent requests for the same complete URL SHALL be coalesced where their request semantics match
+- **AND** If a request cannot obtain a slot within the configured queue bound, Lidora SHALL return a local `429` response with `Retry-After` and SHALL not contact the upstream origin.
 
 #### Scenario: Different feed paths share one origin budget
 
@@ -63,9 +67,15 @@ The policy SHALL enforce a configured minimum spacing between request starts acr
 
 Lidora SHALL parse and preserve valid `Retry-After` values on upstream and locally generated cooldown responses for every status subject to cooldown. The browser SHALL persist the returned retry time for feed failures and SHALL not let manual refresh bypass an active server cooldown. A valid upstream delay SHALL not be shortened by a Lidora retry cap.
 
-When Lidora establishes a cooldown because an upstream response omitted `Retry-After`, the proxy SHALL return a `Retry-After` value for the effective Lidora cooldown on the initial failure and subsequent cooldown responses.
+#### Scenario: Generated retry delay is returned
+- **WHEN** Lidora establishes a cooldown because the upstream omitted `Retry-After`
+- **THEN** the proxy SHALL return a `Retry-After` value for the effective cooldown on the initial failure and subsequent cooldown responses
 
-Upstream `429` and `419` responses SHALL activate an origin-wide cooldown across all Lidora upstream fetch paths. A `419` without a valid `Retry-After` SHALL use progressive backoff beginning at no less than six hours and increasing after repeated challenge responses, capped at 24 hours. A `429` without a valid `Retry-After` SHALL use the configured origin fallback delay. Jitter MAY extend a valid delay but SHALL not cause an earlier retry.
+#### Scenario: Origin cooldown fallback and jitter
+- **WHEN** an upstream request receives `429` or `419`
+- **THEN** upstream `429` and `419` responses SHALL activate an origin-wide cooldown across all Lidora upstream fetch paths
+- **AND** A `419` without a valid `Retry-After` SHALL use progressive backoff beginning at no less than six hours and increasing after repeated challenge responses, capped at 24 hours
+- **AND** A `429` without a valid `Retry-After` SHALL use the configured origin fallback delay. Jitter MAY extend a valid delay but SHALL not cause an earlier retry.
 
 #### Scenario: 419 includes Retry-After
 
@@ -108,7 +118,11 @@ Proxy responses for upstream or Lidora-generated failures SHALL include `Cache-C
 
 ### Requirement: Expose privacy-safe upstream diagnostics
 
-Proxy error responses SHALL distinguish an upstream response from a URL cooldown, an origin cooldown, and a local request-governor response. They SHALL expose the upstream status when one exists, the retry delay when applicable, and the route-level cache or policy outcome. Persistent diagnostics SHALL contain only a one-way origin or URL hash, endpoint category, status, timing metadata, and an allowlist of non-sensitive upstream response metadata needed to distinguish origin responses from intermediary or local cooldown responses; they SHALL NOT contain raw URLs, query strings, article identifiers, arbitrary response headers, or response bodies.
+Proxy error responses SHALL distinguish an upstream response from a URL cooldown, an origin cooldown, and a local request-governor response. They SHALL expose the upstream status when one exists, the retry delay when applicable, and the route-level cache or policy outcome.
+
+#### Scenario: Persist only allowlisted diagnostic metadata
+- **WHEN** the proxy records a persistent diagnostic
+- **THEN** persistent diagnostics SHALL contain only a one-way origin or URL hash, endpoint category, status, timing metadata, and an allowlist of non-sensitive upstream response metadata needed to distinguish origin responses from intermediary or local cooldown responses; they SHALL NOT contain raw URLs, query strings, article identifiers, arbitrary response headers, or response bodies.
 
 #### Scenario: Upstream returns a 419
 
