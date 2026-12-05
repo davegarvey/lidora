@@ -7,7 +7,11 @@ Define local article retention and browser storage persistence behavior so Lidor
 
 ### Requirement: Age-based local retention
 
-Each stored article SHALL record when it was most recently included in a successful feed parse or sync item pull. Existing articles SHALL be stamped at migration time. After each refresh sweep, the client SHALL scan no more than 500 items for each cleanup pass and SHALL retain a continuation key so successive sweeps progress through eligible items. The client SHALL delete body records for unstarred items unseen for at least 90 days, and SHALL delete item records for unstarred unread items unseen for at least 365 days. It SHALL keep read and starred item records. Deleting an unread item SHALL also delete its body, flag and read marker. Lifetime feed statistics SHALL remain unchanged.
+Each stored article SHALL record when it was most recently included in a successful feed parse or sync item pull. Existing articles SHALL be stamped at migration time. After each refresh sweep, the client SHALL scan no more than 500 items for each cleanup pass and SHALL retain a continuation key so successive sweeps progress through eligible items.
+
+#### Scenario: Retention depends on age and reading state
+- **WHEN** the cleanup pass evaluates an article
+- **THEN** the client SHALL delete body records for unstarred items unseen for at least 90 days, and SHALL delete item records for unstarred unread items unseen for at least 365 days. It SHALL keep read and starred item records. Deleting an unread item SHALL also delete its body, flag and read marker. Lifetime feed statistics SHALL remain unchanged.
 
 #### Scenario: Old body expires but article history remains
 - **WHEN** an unstarred article has not appeared in a successful feed parse or sync pull for 90 days
@@ -33,7 +37,16 @@ Each stored article SHALL record when it was most recently included in a success
 - **AND** feeds, items, flags, markers, statistics, settings and body records SHALL remain present
 
 ### Requirement: Persistent storage and status
-After a user's first feed subscription, the client SHALL request persistent browser storage once and SHALL record that it attempted the request. The Storage section of Settings SHALL show a one-line summary of the browser's storage usage and the number of article records, with sizes in KB, MB or GB as appropriate. Beneath the summary, without a disclosure, the section SHALL list the quota, number of article records and number of body records, and SHALL list the persistence state when persistence is granted or the browser does not report it. When persistence is not granted, the section SHALL instead show a single warning that persistent storage is off, explain what the browser may clear and what protects the library given the device's sync state, and offer a secondary action to ask the browser again. The warning SHALL NOT use the accent colour reserved for unread and selection. Missing or denied browser APIs SHALL not prevent reading or retention.
+After a user's first feed subscription, the client SHALL request persistent browser storage once and SHALL record that it attempted the request. The Storage section of Settings SHALL show a one-line summary of the browser's storage usage and the number of article records, with sizes in KB, MB or GB as appropriate. Missing or denied browser APIs SHALL not prevent reading or retention.
+
+#### Scenario: Storage details and persistence status
+- **WHEN** the user opens Storage in Settings
+- **THEN** beneath the summary, without a disclosure, the section SHALL list the quota, number of article records and number of body records, and SHALL list the persistence state when persistence is granted or the browser does not report it.
+
+#### Scenario: Storage warning and retry action
+- **WHEN** browser persistence has not been granted
+- **THEN** when persistence is not granted, the section SHALL instead show a single warning that persistent storage is off, explain what the browser may clear and what protects the library given the device's sync state, and offer a secondary action to ask the browser again
+- **AND** The warning SHALL NOT use the accent colour reserved for unread and selection.
 
 #### Scenario: Persistence is requested after first feed
 - **WHEN** the first feed is added

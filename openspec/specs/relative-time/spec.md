@@ -7,7 +7,16 @@ Format article dates as short relative times, such as minutes, hours or days ago
 
 ### Requirement: Relative time formatting from ISO date string
 
-`src/lib/relativeTime.ts` SHALL export a pure function `formatRelativeTime(isoDate: string, now?: Date): string`. The function SHALL compute the elapsed time between the parsed `isoDate` and `now`, defaulting `now` to the current time when omitted, and SHALL round the elapsed time to whole units at each step (seconds, then minutes, then hours, then days). The result SHALL be `"just now"` when the rounded elapsed second count is less than 60, `"{N}m ago"` when the rounded elapsed minute count is less than 60, `"{N}h ago"` when the rounded elapsed hour count is less than 24, and `"{N}d ago"` otherwise, where `{N}` is the rounded unit count. A date-only string of the form `YYYY-MM-DD` SHALL be interpreted as local midnight of that calendar day. The function SHALL throw a `RangeError` when `Number.isNaN(Date.parse(isoDate))`; any string `Date.parse` accepts — including rolled-over calendar dates such as `"2026-02-31"` and legacy non-ISO formats — SHALL be treated as valid input with `Date.parse` semantics.
+`src/lib/relativeTime.ts` SHALL export a pure function `formatRelativeTime(isoDate: string, now?: Date): string`. The function SHALL compute the elapsed time between the parsed `isoDate` and `now`, defaulting `now` to the current time when omitted, and SHALL round the elapsed time to whole units at each step (seconds, then minutes, then hours, then days).
+
+#### Scenario: Rounded elapsed time selects the display bucket
+- **WHEN** the function formats a parsed date
+- **THEN** the result SHALL be `"just now"` when the rounded elapsed second count is less than 60, `"{N}m ago"` when the rounded elapsed minute count is less than 60, `"{N}h ago"` when the rounded elapsed hour count is less than 24, and `"{N}d ago"` otherwise, where `{N}` is the rounded unit count.
+
+#### Scenario: Date-only and other date strings
+- **WHEN** the function parses the input string
+- **THEN** A date-only string of the form `YYYY-MM-DD` SHALL be interpreted as local midnight of that calendar day
+- **AND** The function SHALL throw a `RangeError` when `Number.isNaN(Date.parse(isoDate))`; any string `Date.parse` accepts — including rolled-over calendar dates such as `"2026-02-31"` and legacy non-ISO formats — SHALL be treated as valid input with `Date.parse` semantics.
 
 #### Scenario: Date less than 60 seconds ago
 - **WHEN** `formatRelativeTime` is called with an ISO date string 30 seconds before `now`

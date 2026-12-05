@@ -7,7 +7,12 @@ Defines the reader's list, empty-state, navigation, and article-view behavior ac
 
 ### Requirement: Empty state is shown without hiding the app
 
-When no items match the current view, the river SHALL display a contextual empty state OR a loading state. The loading state takes priority when a visible feed is being fetched or while the app is hydrating feeds/items from IndexedDB on startup. During a feed fetch, the river SHALL display “Fetching your feeds…”; during startup hydration before a feed fetch begins, it SHALL display “Loading…”. The loading message SHALL only become visible once the loading has lasted at least ~500ms, fading in gradually. The app SHALL NOT hide navigation or chrome in any empty or loading state.
+When no items match the current view, the river SHALL display a contextual empty state OR a loading state. The loading state takes priority when a visible feed is being fetched or while the app is hydrating feeds/items from IndexedDB on startup. The app SHALL NOT hide navigation or chrome in any empty or loading state.
+
+#### Scenario: Delayed loading message describes the current work
+- **WHEN** the river is empty while a visible feed loads or startup hydration runs
+- **THEN** the river SHALL show “Fetching your feeds…” during a feed fetch or “Loading…” during startup hydration before a fetch begins
+- **AND** the message SHALL fade in gradually after loading has lasted about 500 ms
 
 #### Scenario: Feed being fetched — loading message shown
 
@@ -114,7 +119,11 @@ On mobile viewports (≤768px), reading view SHALL display a fixed bottom action
 
 ### Requirement: Back CTA remains in the top-left chrome
 
-Reading view SHALL keep a back button as the leftmost element of the top chrome when the app uses the single-column reading flow and the article list is not visible. When the three-pane desktop reading workspace is visible, reading view SHALL NOT show a back CTA; the user can select another article from the adjacent list. In desktop focus mode, reading view SHALL show a back button that closes the article and returns to the river, and the focus-mode toggle SHALL remain available to restore the panes. No separate close-article CTA SHALL be shown while the three-pane workspace is visible.
+Reading view SHALL keep a back button as the leftmost element of the top chrome when the app uses the single-column reading flow and the article list is not visible. When the three-pane desktop reading workspace is visible, reading view SHALL NOT show a back CTA; the user can select another article from the adjacent list. No separate close-article CTA SHALL be shown while the three-pane workspace is visible.
+
+#### Scenario: Desktop focus mode keeps both navigation controls
+- **WHEN** the workspace is in desktop focus mode
+- **THEN** in desktop focus mode, reading view SHALL show a back button that closes the article and returns to the river, and the focus-mode toggle SHALL remain available to restore the panes.
 
 #### Scenario: Back button in top chrome
 - **WHEN** the user is in the single-column mobile reading flow
@@ -145,7 +154,11 @@ Reading view SHALL keep a back button as the leftmost element of the top chrome 
 
 ### Requirement: Mobile swipe navigation between articles
 
-On touch devices, a horizontal swipe in the reading view SHALL navigate between articles: swipe left → next article, swipe right → prev article. The gesture SHALL NOT engage from vertical scrolling (dead zone before any visual shift, axis lock that bails when vertical motion dominates), SHALL NOT capture gestures starting in the screen-edge zones reserved for the browser's native back/forward swipe, SHALL NOT capture touches that begin on interactive or horizontally scrollable elements, and SHALL require the swipe to cross a commit threshold — otherwise the view snaps back without navigating.
+On touch devices, a horizontal swipe in the reading view SHALL navigate between articles: swipe left → next article, swipe right → prev article.
+
+#### Scenario: Only an eligible horizontal swipe can turn the page
+- **WHEN** a touch starts in the reading view
+- **THEN** the gesture SHALL NOT engage from vertical scrolling (dead zone before any visual shift, axis lock that bails when vertical motion dominates), SHALL NOT capture gestures starting in the screen-edge zones reserved for the browser's native back/forward swipe, SHALL NOT capture touches that begin on interactive or horizontally scrollable elements, and SHALL require the swipe to cross a commit threshold — otherwise the view snaps back without navigating.
 
 #### Scenario: Swipe left opens the next article
 
@@ -209,7 +222,14 @@ On touch devices, the river swipe-to-reveal gesture SHALL NOT engage as a result
 
 ### Requirement: Zero-feed welcome state
 
-When the user has no subscriptions and the river has no items, the river SHALL show a welcome that explains Lidora briefly and states that the local library stays in the browser without an account. It SHALL offer three actions: add a feed, subscribe to the curated sample feeds and open Settings for OPML import. Each action SHALL be a row with an icon and label; on desktop each row SHALL also carry a short note saying when the action applies. Only the add-feed action SHALL use the accent colour. Below the actions, a single line for readers who already use Lidora in another browser SHALL open Settings to pair a device. The welcome SHALL link to About. It SHALL fill the river: on desktop it SHALL be a left-aligned column centred in the river, and on mobile its action rows SHALL sit at the bottom of the screen. Existing readers with subscriptions SHALL never see this welcome state.
+When the user has no subscriptions and the river has no items, the river SHALL show a welcome that explains Lidora briefly and states that the local library stays in the browser without an account. It SHALL offer three actions: add a feed, subscribe to the curated sample feeds and open Settings for OPML import. Existing readers with subscriptions SHALL never see this welcome state.
+
+#### Scenario: Welcome actions and layout
+- **WHEN** the river displays the zero-feed welcome
+- **THEN** each action SHALL be a row with an icon and label, with a short note on each desktop row saying when the action applies
+- **AND** only the add-feed action SHALL use the accent colour
+- **AND** a single line below the actions for readers who already use Lidora in another browser SHALL open Settings to pair a device
+- **AND** the welcome SHALL link to About and fill the river, with a left-aligned column centred on desktop and action rows at the bottom of the screen on mobile
 
 #### Scenario: Fresh install
 

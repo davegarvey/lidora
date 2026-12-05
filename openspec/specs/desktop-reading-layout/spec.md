@@ -24,7 +24,12 @@ When the viewport has room for the desktop reading workspace, opening an article
 
 ### Requirement: Article-list pane has a bounded, persistent width
 
-The article-list pane SHALL be resizable independently of the feed navigation. When the user has not selected a width, its default desktop width SHALL be 30% of the viewport width, bounded between 360 and 560 CSS pixels. A user-selected width SHALL be bounded between 360 and 720 CSS pixels, saved locally, and restored on later visits. When the viewport cannot fit the saved width alongside the other panes, the rendered width SHALL be constrained to preserve usable space for the reader without overwriting the saved preference. A saved width equal to the former 720 CSS pixel default SHALL be treated as an unset preference unless it was explicitly selected.
+The article-list pane SHALL be resizable independently of the feed navigation. When the user has not selected a width, its default desktop width SHALL be 30% of the viewport width, bounded between 360 and 560 CSS pixels. A user-selected width SHALL be bounded between 360 and 720 CSS pixels, saved locally, and restored on later visits.
+
+#### Scenario: Restore a saved width
+- **WHEN** the desktop layout restores the article-list width
+- **THEN** when the viewport cannot fit the saved width alongside the other panes, the rendered width SHALL be constrained to preserve usable space for the reader without overwriting the saved preference
+- **AND** A saved width equal to the former 720 CSS pixel default SHALL be treated as an unset preference unless it was explicitly selected.
 
 #### Scenario: Default width adapts to a laptop viewport
 - **WHEN** the user has not previously resized the article-list pane
@@ -62,7 +67,11 @@ The article-list pane SHALL be resizable independently of the feed navigation. W
 
 ### Requirement: Desktop panes adapt to available width
 
-The desktop workspace SHALL keep the article list separate from both the feed navigation and the reader. At intermediate widths, the feed navigation MAY use its existing collapsed presentation while the article list and reader remain separate. When the viewport is too narrow to preserve usable article-list and reader panes, the app SHALL use the existing single-column article/river flow. The existing mobile single-column behavior SHALL remain in effect at viewport widths of 768 CSS pixels or narrower.
+The desktop workspace SHALL keep the article list separate from both the feed navigation and the reader. At intermediate widths, the feed navigation MAY use its existing collapsed presentation while the article list and reader remain separate. When the viewport is too narrow to preserve usable article-list and reader panes, the app SHALL use the existing single-column article/river flow.
+
+#### Scenario: Mobile viewport cutoff
+- **WHEN** the viewport is 768 CSS pixels wide or narrower
+- **THEN** the existing mobile single-column behavior SHALL remain in effect
 
 #### Scenario: Intermediate desktop width
 - **WHEN** the viewport can accommodate the article list and reader but not the expanded feed navigation
@@ -80,7 +89,23 @@ The desktop workspace SHALL keep the article list separate from both the feed na
 
 ### Requirement: Focus mode is an optional persistent desktop layout
 
-The desktop reader toolbar SHALL provide an icon-only focus-mode toggle. When focus mode is disabled, its tooltip SHALL read “Enable focus mode”; when enabled, its tooltip SHALL read “Disable focus mode”. Enabling focus mode SHALL hide the feed navigation and article list while keeping the current article open. In focus mode, a back button SHALL close the article and return to the river without changing the saved focus-mode preference. Disabling focus mode SHALL restore the desktop panes without changing their saved widths. The focus-mode preference SHALL be saved locally until the user toggles it off. The focus-mode toggle SHALL NOT be shown in the mobile single-column flow, where article-only reading is already the default.
+The desktop reader toolbar SHALL provide an icon-only focus-mode toggle. Enabling focus mode SHALL hide the feed navigation and article list while keeping the current article open. The focus-mode preference SHALL be saved locally until the user toggles it off.
+
+#### Scenario: Toggle tooltip reflects focus state
+- **WHEN** the desktop toolbar shows the focus-mode toggle
+- **THEN** the tooltip SHALL read “Enable focus mode” when disabled and “Disable focus mode” when enabled
+
+#### Scenario: Leave desktop focus mode or return to the river
+- **WHEN** the reader uses the back button in focus mode
+- **THEN** the app SHALL close the article and return to the river while keeping the saved focus-mode preference
+
+#### Scenario: Restored desktop panes keep their widths
+- **WHEN** the reader disables focus mode
+- **THEN** the desktop panes SHALL return at their saved widths
+
+#### Scenario: Mobile article-only flow
+- **WHEN** the app uses the mobile single-column flow
+- **THEN** the focus-mode toggle SHALL be hidden, since articles already open on their own
 
 #### Scenario: First desktop use defaults to panes visible
 - **WHEN** the user has no saved focus-mode preference

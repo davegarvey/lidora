@@ -13,9 +13,11 @@ The server SHALL apply one safety policy to every user- or content-supplied
 upstream URL used by feed, article, image, or agent operations. The policy SHALL
 accept only absolute `http:` and `https:` URLs and SHALL reject targets whose
 host is loopback, unspecified, link-local, metadata, private, multicast, or
-otherwise non-public according to the existing target policy. A hostname with
-no usable terminal A or AAAA address, or with any malformed or non-public
-terminal address, SHALL be rejected. A rejected target SHALL NOT be requested.
+otherwise non-public according to the existing target policy. A rejected target SHALL NOT be requested.
+
+#### Scenario: Every terminal hostname address must be usable and public
+- **WHEN** an upstream target uses a hostname
+- **THEN** A hostname with no usable terminal A or AAAA address, or with any malformed or non-public terminal address, SHALL be rejected.
 
 #### Scenario: Local literal target is rejected
 
@@ -52,11 +54,12 @@ terminal address, SHALL be rejected. A rejected target SHALL NOT be requested.
 The server SHALL preserve ordinary redirects for public upstream resources. For
 each `301`, `302`, `303`, `307`, or `308` response with a `Location` header, the
 server SHALL resolve the location against the current URL and reapply the full
-upstream target safety policy before making the next request. The server SHALL
-follow no more than five redirects for one operation and SHALL retain the
-existing upstream timeout budget for the complete redirect sequence. A missing,
-malformed, unsafe, or excessive redirect SHALL fail the operation without
-requesting its destination.
+upstream target safety policy before making the next request.
+
+#### Scenario: Bounded redirect chain
+- **WHEN** an upstream response redirects the request
+- **THEN** the server SHALL follow no more than five redirects for one operation and SHALL retain the existing upstream timeout budget for the complete redirect sequence
+- **AND** A missing, malformed, unsafe, or excessive redirect SHALL fail the operation without requesting its destination.
 
 #### Scenario: Public HTTP-to-HTTPS redirect succeeds
 
@@ -146,11 +149,25 @@ The `/feed`, `/article` and `/img` endpoints SHALL reject a request whose `Sec-F
 
 ### Requirement: Limit proxy requests per client
 
-The `/feed`, `/article` and `/img` endpoints SHALL limit requests per client IP address in fixed 60-second windows. `/feed` and `/article` SHALL share one budget of 2000 requests per window, and `/img` SHALL have a separate budget of 600 requests per window. A request over its budget SHALL receive `429` with `Retry-After`, `Cache-Control: no-store`, `X-Lidora-Request-Source: client-limit` and the endpoint's isolation headers. Responses served from the shared feed cache SHALL count towards the budget. The limit SHALL be applied after the same-site check and before target validation, origin governance, cache lookup or any upstream request.
+The `/feed`, `/article` and `/img` endpoints SHALL limit requests per client IP address in fixed 60-second windows. `/feed` and `/article` SHALL share one budget of 2000 requests per window, and `/img` SHALL have a separate budget of 600 requests per window.
 
-On Cloudflare Workers the limit SHALL be enforced by Cloudflare's Workers rate limiting binding when it is configured, keyed by the `CF-Connecting-IP` address, without writing to D1. On Node and Bun, and on Workers without the binding, the limit SHALL be enforced by a bounded process-local limiter with the same budgets. If the binding call fails, the process-local limiter SHALL decide instead and the request SHALL NOT fail because of it.
+#### Scenario: Proxy budget accounting and rejection
+- **WHEN** a same-site proxy request arrives
+- **THEN** A request over its budget SHALL receive `429` with `Retry-After`, `Cache-Control: no-store`, `X-Lidora-Request-Source: client-limit` and the endpoint's isolation headers
+- **AND** Responses served from the shared feed cache SHALL count towards the budget
+- **AND** The limit SHALL be applied after the same-site check and before target validation, origin governance, cache lookup or any upstream request.
 
-On Node and Bun the client address SHALL be the connection's socket address. `X-Forwarded-For` SHALL be ignored unless an explicit trusted-proxy setting enables it, in which case only the entry added by the configured number of trusted proxies SHALL be used. IPv6 addresses SHALL be keyed by their /64 prefix.
+#### Scenario: Platform-specific limiter selection and fallback
+- **WHEN** the proxy enforces the per-client request limit
+- **THEN** on Cloudflare Workers the limit SHALL be enforced by Cloudflare's Workers rate limiting binding when it is configured, keyed by the `CF-Connecting-IP` address, without writing to D1
+- **AND** On Node and Bun, and on Workers without the binding, the limit SHALL be enforced by a bounded process-local limiter with the same budgets
+- **AND** If the binding call fails, the process-local limiter SHALL decide instead and the request SHALL NOT fail because of it.
+
+#### Scenario: Client address used for the rate limit
+- **WHEN** the proxy derives the key for a client
+- **THEN** on Node and Bun the client address SHALL be the connection's socket address
+- **AND** `X-Forwarded-For` SHALL be ignored unless an explicit trusted-proxy setting enables it, in which case only the entry added by the configured number of trusted proxies SHALL be used
+- **AND** IPv6 addresses SHALL be keyed by their /64 prefix.
 
 #### Scenario: Client exceeds its budget
 
@@ -192,7 +209,16 @@ On Node and Bun the client address SHALL be the connection's socket address. `X-
 
 ### Requirement: Cap proxy response bodies
 
-`/feed` SHALL return at most 8 MiB, `/article` at most 5 MiB and `/img` at most 10 MiB of upstream body. When the upstream declares a `Content-Length` over the cap, the proxy SHALL cancel the upstream body without reading it and return `502` with `Cache-Control: no-store`. When a body without a declared length, or with a misleading one, exceeds the cap while streaming, the proxy SHALL stop reading the upstream body at the cap without buffering the whole body. A streamed oversize feed SHALL return `502`; a streamed oversize article or image SHALL error the response stream. The feed cache SHALL NOT buffer or retain more than 8 MiB for one response.
+`/feed` SHALL return at most 8 MiB, `/article` at most 5 MiB and `/img` at most 10 MiB of upstream body. The feed cache SHALL NOT buffer or retain more than 8 MiB for one response.
+
+#### Scenario: Declared oversize response
+- **WHEN** the upstream declares a `Content-Length` over the route’s cap
+- **THEN** the proxy SHALL cancel the upstream body without reading it and return `502` with `Cache-Control: no-store`
+
+#### Scenario: Body exceeds the cap during streaming
+- **WHEN** the upstream body exceeds its cap despite a missing or misleading length
+- **THEN** the proxy SHALL stop reading the upstream body at the cap without buffering the whole body
+- **AND** an oversize feed SHALL return `502`, while an oversize article or image SHALL error the response stream
 
 #### Scenario: Declared oversize feed is rejected
 

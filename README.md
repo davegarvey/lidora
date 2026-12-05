@@ -226,7 +226,8 @@ ignored because clients can supply it themselves.
 - `npm run test:smoke` — Playwright smoke tests (requires `npm run dev`)
 - `npm run test:conformance` — runs the official MCP conformance suite against a local Node server
   with a seeded test token (see `tests/conformance/`)
-- `npm run spec:validate` — strict OpenSpec validation of `openspec/specs/` (runs in CI)
+- `npm run spec:validate` — validate `openspec/specs/` in strict mode with OpenSpec 2.3.0 (runs in CI).
+  OpenSpec requires Node.js 22.20.0 or later.
 - `npm run deploy` — `git pull --ff-only && vite build && wrangler d1 migrations apply sift-sync --remote && wrangler d1 migrations apply sift-poll --remote && wrangler deploy`
 - `npm run deploy:ci` — migrations and deploy, without `git pull` or a build (Workers Builds deploy command, after its `npm run build` build command)
 

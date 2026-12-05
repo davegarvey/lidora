@@ -8,13 +8,24 @@ Provide a durable, compact view of how much content each feed produces and how m
 
 ### Requirement: Durable per-feed lifetime counters
 
-The system SHALL maintain independent lifetime counters for each feed's observed article volume and read-once activity. The `totalSeen` counter SHALL increase when a new article identity is first observed locally. The `readOnce` counter SHALL increase at most once for each canonical article identity when that article first enters the read state. Neither counter SHALL decrease when an article is marked unread, read again, or removed from the article store. For a sync-enabled group, `readOnce` SHALL be authoritative for reads accepted by the server, while `totalSeen` SHALL remain an approximate aggregate of article observations made by participating devices.
+The system SHALL maintain independent lifetime counters for each feed's observed article volume and read-once activity. The `totalSeen` counter SHALL increase when a new article identity is first observed locally. The `readOnce` counter SHALL increase at most once for each canonical article identity when that article first enters the read state. Neither counter SHALL decrease when an article is marked unread, read again, or removed from the article store.
 
-The system SHALL retain a compact once-read marker independently of mutable current read state. The marker SHALL not record a detailed event history.
+#### Scenario: Synced counters describe different populations
+- **WHEN** statistics are synced
+- **THEN** for a sync-enabled group, `readOnce` SHALL be authoritative for reads accepted by the server, while `totalSeen` SHALL remain an approximate aggregate of article observations made by participating devices.
 
-For existing local data, the initial once-read marker SHALL be seeded when an item has a non-null `firstOpenedAt` or is currently marked read. Existing read-then-unread history that is not represented by either value SHALL not be inferred.
+#### Scenario: Lifetime marker is independent of current read state
+- **WHEN** an article first enters the read state
+- **THEN** the system SHALL retain a compact once-read marker independently of the current read state, without recording a detailed event history
 
-For a sync-enabled client, a locally created once-read marker that has not yet been acknowledged by the server SHALL remain a pending local contribution. Reconciliation SHALL not discard that pending contribution or visibly reduce the local `readOnce` value; once the server acknowledges the marker, the server-derived aggregate SHALL become the authoritative baseline.
+#### Scenario: Seed lifetime reads for existing data
+- **WHEN** the client initializes statistics for an existing library
+- **THEN** for existing local data, the initial once-read marker SHALL be seeded when an item has a non-null `firstOpenedAt` or is currently marked read
+- **AND** Existing read-then-unread history that is not represented by either value SHALL not be inferred.
+
+#### Scenario: Adopt the server baseline after acknowledgement
+- **WHEN** a sync-enabled client reconciles statistics
+- **THEN** for a sync-enabled client, a locally created once-read marker that has not yet been acknowledged by the server SHALL remain a pending local contribution. Reconciliation SHALL not discard that pending contribution or visibly reduce the local `readOnce` value; once the server acknowledges the marker, the server-derived aggregate SHALL become the authoritative baseline.
 
 #### Scenario: New article increases feed volume once
 
@@ -70,9 +81,12 @@ For a sync-enabled client, a locally created once-read marker that has not yet b
 
 ### Requirement: Transparent derived feed metrics
 
-The system SHALL derive feed metrics from the lifetime counters rather than storing separate percentages or scores. For a feed with `totalSeen > 0`, its read rate SHALL be `readOnce / totalSeen`. Across the displayed feed population, the overall read rate SHALL be `sum(readOnce) / sum(totalSeen)`. A feed's expected reads (`xR`) SHALL be its `totalSeen` multiplied by the overall read rate, and its read index SHALL be `readOnce / xR` when `xR > 0`. A sync-enabled aggregate SHALL maintain `totalSeen >= readOnce` so derived metrics cannot produce a read rate above 100 percent solely because devices observed different article subsets. The view SHALL identify `totalSeen` as observed volume and SHALL identify the resulting relative metrics as approximate when the volume was merged across devices.
+The system SHALL derive feed metrics from lifetime counters without storing separate percentages or scores. The stats view SHALL label the denominator as observed article volume. For a feed with `totalSeen > 0`, its read rate SHALL be `readOnce / totalSeen`. The overall rate SHALL be `sum(readOnce) / sum(totalSeen)` across displayed feeds. Expected reads (`xR`) SHALL equal the feed’s `totalSeen` times the overall rate. Its read index SHALL equal `readOnce / xR` when `xR > 0`.
 
-The stats view SHALL identify the volume denominator as observed article volume. Relative metrics for a sync-enabled group inherit the approximation of `totalSeen`, even when the group's `readOnce` count is exact for server-accepted reads.
+#### Scenario: Synced volume sets the precision of relative metrics
+- **WHEN** the view shows lifetime statistics for a synced library
+- **THEN** the aggregate SHALL maintain `totalSeen >= readOnce` so different article subsets across devices cannot yield a read rate above 100 percent
+- **AND** relative metrics derived from merged volume SHALL be labelled approximate, even when `readOnce` is exact for server-accepted reads
 
 #### Scenario: Read rate describes feed follow-through
 
@@ -101,7 +115,12 @@ The stats view SHALL identify the volume denominator as observed article volume.
 
 ### Requirement: Stats view exposes absolute and relative usage
 
-The system SHALL provide a first-class stats view for subscribed feeds. The view SHALL calculate its overall baseline from all current subscriptions, independent of the river's current feed, tag, or starred scope. The view SHALL show overall totals and a per-feed listing containing at least observed volume, read-once count, read rate, expected reads, and read index. The listing SHALL support ordering by absolute read count, read rate, and unread-equivalent backlog (`totalSeen - readOnce`). The backlog label SHALL make clear that it is a lifetime not-yet-read-once estimate, not the current mutable unread count.
+The system SHALL provide a first-class stats view for subscribed feeds. The view SHALL calculate its overall baseline from all current subscriptions, independent of the river's current feed, tag, or starred scope. The view SHALL show overall totals and a per-feed listing containing at least observed volume, read-once count, read rate, expected reads, and read index.
+
+#### Scenario: Sort by lifetime usage
+- **WHEN** the user changes the sort order
+- **THEN** the listing SHALL support ordering by absolute read count, read rate, and unread-equivalent backlog (`totalSeen - readOnce`)
+- **AND** the backlog label SHALL describe a lifetime estimate of articles never read
 
 #### Scenario: User compares prolific and preferred feeds
 

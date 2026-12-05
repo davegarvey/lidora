@@ -10,9 +10,18 @@ This capability reduces duplicate upstream feed requests through Lidora's shared
 
 The `/feed` proxy SHALL cache successful feed representations using the complete upstream URL as the cache identity. Meaningful query parameters SHALL be preserved; the cache key SHALL NOT collapse distinct URLs into one representation.
 
-The cache SHALL store the response body and its upstream `ETag` and `Last-Modified` validators. An upstream `Set-Cookie` or `Vary: *` header SHALL NOT prevent caching, because the proxy sends no client credentials and never returns upstream cookies. Representations larger than 8 MiB SHALL NOT be cached. A process-local memory cache SHALL hold at most 256 representations and at most 32 MiB of response bodies in total, evicting the least recently used representations first.
+#### Scenario: Response metadata and memory budget
+- **WHEN** the proxy caches an upstream feed representation
+- **THEN** the cache SHALL store the response body and its upstream `ETag` and `Last-Modified` validators
+- **AND** An upstream `Set-Cookie` or `Vary: *` header SHALL NOT prevent caching, because the proxy sends no client credentials and never returns upstream cookies
+- **AND** Representations larger than 8 MiB SHALL NOT be cached
+- **AND** A process-local memory cache SHALL hold at most 256 representations and at most 32 MiB of response bodies in total, evicting the least recently used representations first.
 
-A representation SHALL be fresh from the most recent upstream `200` response or successful upstream `304` revalidation for its freshness lifetime, as defined by the upstream freshness hints requirement. Serving a cache hit SHALL NOT extend freshness. The cache SHALL retain a representation for 24 hours after it stops being fresh so that it can be served during transient upstream failures.
+#### Scenario: Freshness and retention windows
+- **WHEN** the proxy tracks the age of a stored representation
+- **THEN** A representation SHALL be fresh from the most recent upstream `200` response or successful upstream `304` revalidation for its freshness lifetime, as defined by the upstream freshness hints requirement
+- **AND** Serving a cache hit SHALL NOT extend freshness
+- **AND** The cache SHALL retain a representation for 24 hours after it stops being fresh so that it can be served during transient upstream failures.
 
 #### Scenario: Fresh cache hit avoids an upstream request
 
@@ -49,7 +58,9 @@ A representation SHALL be fresh from the most recent upstream `200` response or 
 
 When a cached representation is stale, the proxy SHALL revalidate upstream using the cached representation's validators rather than forwarding an individual client's validators upstream. The proxy SHALL evaluate the requesting client's `If-None-Match` and `If-Modified-Since` headers against the resulting cached representation when constructing the response.
 
-The proxy SHALL honor normal GET conditional semantics: `If-None-Match` takes precedence over `If-Modified-Since`, and a matching validator SHALL produce `304 Not Modified` without a body.
+#### Scenario: Conditional response uses normal GET precedence
+- **WHEN** the client sends conditional request headers
+- **THEN** the proxy SHALL honor normal GET conditional semantics: `If-None-Match` takes precedence over `If-Modified-Since`, and a matching validator SHALL produce `304 Not Modified` without a body.
 
 #### Scenario: Client with an older ETag receives the cached update
 
@@ -86,11 +97,11 @@ replace it with the error response. The proxy SHALL suppress another upstream
 request for that URL until the applicable retry delay has elapsed, bounded to a
 maximum of 24 hours.
 
-If upstream provides a usable `Retry-After`, the proxy SHALL honor it. If it
-provides no usable value, the proxy SHALL use a 30-minute suppression period.
-Requests received during suppression SHALL not contact upstream. They SHALL
-receive the retained representation when the failure is transient and one is
-available, and otherwise the recorded failure status with a `Retry-After` value.
+#### Scenario: Retry delay and response during suppression
+- **WHEN** an upstream failure suppresses repeat requests for a URL
+- **THEN** if upstream provides a usable `Retry-After`, the proxy SHALL honor it
+- **AND** If it provides no usable value, the proxy SHALL use a 30-minute suppression period
+- **AND** Requests received during suppression SHALL not contact upstream. They SHALL receive the retained representation when the failure is transient and one is available, and otherwise the recorded failure status with a `Retry-After` value.
 
 #### Scenario: Rate-limited revalidation preserves the previous representation
 
@@ -112,7 +123,11 @@ available, and otherwise the recorded failure status with a `Retry-After` value.
 
 ### Requirement: Expose non-authoritative cache diagnostics
 
-Successful `/feed` responses SHALL expose the cached representation age through the standard `Age` response header, measured from the last upstream `200` or successful `304`. The proxy MAY expose an `X-Lidora-Cache` diagnostic header describing whether the response was a cache hit, miss, revalidation or stale representation. A stale representation SHALL include `X-Lidora-Retry-After` with the whole seconds until the proxy will next contact the upstream. These headers SHALL not be required for browser refresh correctness.
+Successful `/feed` responses SHALL expose the cached representation age through the standard `Age` response header, measured from the last upstream `200` or successful `304`. The proxy MAY expose an `X-Lidora-Cache` diagnostic header describing whether the response was a cache hit, miss, revalidation or stale representation. These headers SHALL not be required for browser refresh correctness.
+
+#### Scenario: Retry diagnostic accompanies a stale response
+- **WHEN** the proxy serves a stale representation
+- **THEN** A stale representation SHALL include `X-Lidora-Retry-After` with the whole seconds until the proxy will next contact the upstream.
 
 #### Scenario: Cache hit reports representation age
 
@@ -178,7 +193,12 @@ The freshness lifetime of a representation SHALL be the longest of 15 minutes an
 
 ### Requirement: Serve retained representations during transient upstream failures
 
-When a representation is no longer fresh but still retained, and the upstream request fails or is blocked by a URL or origin cooldown with a transient status (`408`, `419`, `425`, `429`, any `5xx`, or a network failure represented as `502`), the proxy SHALL return the retained representation instead of the failure. It SHALL apply the client's conditional headers to it as for a cache hit. Non-transient failures SHALL be returned to the client. Serving a retained representation SHALL not alter cooldown recording or cause an upstream request.
+When a representation is no longer fresh but still retained, and the upstream request fails or is blocked by a URL or origin cooldown with a transient status (`408`, `419`, `425`, `429`, any `5xx`, or a network failure represented as `502`), the proxy SHALL return the retained representation instead of the failure. It SHALL apply the client's conditional headers to it as for a cache hit.
+
+#### Scenario: Serving a retained feed leaves retry policy in force
+- **WHEN** an upstream failure occurs for a retained representation
+- **THEN** non-transient failures SHALL be returned to the client
+- **AND** Serving a retained representation SHALL not alter cooldown recording or cause an upstream request.
 
 #### Scenario: Another client refreshes during a rate limit
 

@@ -6,7 +6,15 @@ Give feed items a thumbnail when the feed provides only an inline image, without
 ## Requirements
 
 ### Requirement: First entry image becomes thumbnail fallback
-When a feed entry provides no `media:thumbnail` and no `media:content`, the parser SHALL extract the first `<img src>` from the entry HTML source — `content:encoded`, then `content`, then the Atom `summary`, then the RSS `description` — absolutify it against the feed's URL, and store it as the item's `thumbnail`. The `src` attribute SHALL match either quote style (`"` or `'`). Summary and description values SHALL be unwrapped via the same `#text`/`_text`/`_cdata`/`$t` object-shape handling already used for `content` in `getExtraEntryFields`. HTML comments SHALL be stripped before matching. Sources that do not absolutify (invalid or unparseable URLs), srcset-only images, and entries whose summary/description parse to a nested element object with none of the `#text`/`_text`/`_cdata`/`$t` keys SHALL yield no thumbnail from the HTML source.
+When a feed entry provides no `media:thumbnail` and no `media:content`, the parser SHALL extract the first `<img src>` from the entry HTML source — `content:encoded`, then `content`, then the Atom `summary`, then the RSS `description` — absolutify it against the feed's URL, and store it as the item's `thumbnail`.
+
+#### Scenario: Extract an image from feed entry markup
+- **WHEN** the parser looks for a fallback thumbnail in entry HTML
+- **THEN** the `src` attribute SHALL match either quote style (`"` or `'`). Summary and description values SHALL be unwrapped via the same `#text`/`_text`/`_cdata`/`$t` object-shape handling already used for `content` in `getExtraEntryFields`. HTML comments SHALL be stripped before matching.
+
+#### Scenario: Unusable markup yields no thumbnail
+- **WHEN** an HTML image source cannot be absolutified, the image has only srcset, or summary or description is a nested element object without a `#text`, `_text`, `_cdata` or `$t` key
+- **THEN** the parser SHALL yield no thumbnail from the HTML source
 
 #### Scenario: Content-encoded image is used
 - **WHEN** a feed entry has `content:encoded` containing `<img src="https://example.com/a.jpg">` AND no `media:thumbnail`

@@ -29,7 +29,9 @@ The Worker SHALL poll feeds and serve item sync only when its `FEED_POLLING` var
 
 The poll database SHALL hold a registry of feed URLs to poll. When `/sync/push` receives a feed with `deleted: 0` and a URL, and the account's live feed count is at most 500, the server SHALL add the URL to the registry. A failure to register SHALL NOT fail the push. `/sync/pull` SHALL record the account's activity time at most once per hour.
 
-When more than 24 hours have passed since the last maintenance pass, a polling run SHALL perform maintenance instead of polling. Maintenance SHALL rebuild the registry from the live subscriptions of accounts that are not rotated and have pulled within the previous 14 days, taking at most 500 feeds per account ordered by feed ID; it SHALL add missing URLs, remove URLs no longer wanted and delete items first seen more than 7 days earlier. Maintenance SHALL read accounts in pages so that its cost does not depend on a single large query.
+#### Scenario: Daily maintenance rebuilds the polling registry
+- **WHEN** a polling run starts more than 24 hours after the last maintenance pass
+- **THEN** when more than 24 hours have passed since the last maintenance pass, a polling run SHALL perform maintenance instead of polling. Maintenance SHALL rebuild the registry from the live subscriptions of accounts that are not rotated and have pulled within the previous 14 days, taking at most 500 feeds per account ordered by feed ID; it SHALL add missing URLs, remove URLs no longer wanted and delete items first seen more than 7 days earlier. Maintenance SHALL read accounts in pages so that its cost does not depend on a single large query.
 
 #### Scenario: New subscription
 - **WHEN** an active account pushes a new feed
@@ -54,7 +56,14 @@ When more than 24 hours have passed since the last maintenance pass, a polling r
 
 ### Requirement: Bounded, scheduled polling through the shared fetch path
 
-Each run SHALL fetch at most `FEED_POLL_BATCH` URLs (default 50), in order of their next due time. Before fetching, the run SHALL lease the selected URLs by making them due again after 30 minutes. The run SHALL group URLs by host, fetch each host's URLs one at a time and run at most four hosts concurrently. Fetches SHALL use the same target validation, cache, cooldowns and origin governor as `/feed`, with the ETag and Last-Modified from the previous poll. After a successful poll the URL SHALL be due again in 30 minutes. After an upstream failure it SHALL be due after the larger of the response's `Retry-After` and an exponential backoff starting at 30 minutes, capped at 24 hours. When the failure was produced locally by the request governor, an origin cooldown or a recorded URL cooldown, the URL SHALL be due at the indicated retry time (at least one minute later) and its failure count SHALL NOT increase. A URL that fails target validation SHALL be due again in 24 hours.
+Each run SHALL fetch at most `FEED_POLL_BATCH` URLs (default 50), in order of their next due time. Before fetching, the run SHALL lease the selected URLs by making them due again after 30 minutes. The run SHALL group URLs by host, fetch each host's URLs one at a time and run at most four hosts concurrently. Fetches SHALL use the same target validation, cache, cooldowns and origin governor as `/feed`, with the ETag and Last-Modified from the previous poll.
+
+#### Scenario: Polling outcome determines the next attempt
+- **WHEN** a leased feed is fetched or target validation fails
+- **THEN** after a successful poll the URL SHALL be due again in 30 minutes
+- **AND** After an upstream failure it SHALL be due after the larger of the response's `Retry-After` and an exponential backoff starting at 30 minutes, capped at 24 hours
+- **AND** When the failure was produced locally by the request governor, an origin cooldown or a recorded URL cooldown, the URL SHALL be due at the indicated retry time (at least one minute later) and its failure count SHALL NOT increase
+- **AND** A URL that fails target validation SHALL be due again in 24 hours.
 
 #### Scenario: Unchanged feed
 - **WHEN** a poll receives `304`
@@ -92,7 +101,12 @@ Each run SHALL read the poll database size. When it exceeds `POLL_DB_MAX_BYTES` 
 
 ### Requirement: Retain new items per feed URL for seven days
 
-The server SHALL parse polled bodies with the client's feed parser and insert each entry, up to 100 per body, keyed by feed URL and guid, without updating existing rows. Each row SHALL carry an increasing insertion sequence, title, link, author, published time (null when unusable), excerpt, thumbnail URL, feed HTML when its UTF-8 size is at most 64 KiB (otherwise null), and first-seen time. Rows SHALL NOT contain a sync key. Items first seen more than 7 days earlier SHALL be deleted by maintenance.
+The server SHALL parse polled bodies with the client's feed parser and insert each entry, up to 100 per body, keyed by feed URL and guid, without updating existing rows. Items first seen more than 7 days earlier SHALL be deleted by maintenance.
+
+#### Scenario: Stored fields and body limit
+- **WHEN** polling inserts a new entry
+- **THEN** each row SHALL carry an increasing insertion sequence, title, link, author, published time (null when unusable), excerpt, thumbnail URL, feed HTML when its UTF-8 size is at most 64 KiB (otherwise null), and first-seen time
+- **AND** Rows SHALL NOT contain a sync key.
 
 #### Scenario: Entry already stored
 - **WHEN** a poll parses an entry whose guid is already stored for the URL
@@ -104,9 +118,19 @@ The server SHALL parse polled bodies with the client's feed parser and insert ea
 
 ### Requirement: Paginated items pull
 
-`GET /sync/items?after=<seq>` SHALL accept the same credentials as `/sync/pull`, apply its own per-key rate limit and send `Cache-Control: no-store`. It SHALL return up to 200 items with a sequence greater than `after` that belong to the caller's live subscriptions (limited to the 500 with the lowest feed IDs), each with the caller's `feed_id` and without the feed URL, ordered by sequence, together with `cursor` and `more`. When the page is full, `cursor` SHALL be the last returned sequence and `more` SHALL be true. Otherwise `cursor` SHALL be the highest sequence that existed when the request started and `more` SHALL be false. An item SHALL appear once per page even when the caller has several live feed rows with its URL.
+`GET /sync/items?after=<seq>` SHALL accept the same credentials as `/sync/pull`, apply its own per-key rate limit and send `Cache-Control: no-store`. It SHALL return up to 200 items with a sequence greater than `after` that belong to the caller's live subscriptions (limited to the 500 with the lowest feed IDs), each with the caller's `feed_id` and without the feed URL, ordered by sequence, together with `cursor` and `more`.
 
-When `more` is false, the response SHALL include `covered`: one entry per feed ID among those same subscriptions whose URL the server is polling successfully, with `feed_id`, `polled_at` (the time the last poll outcome was recorded) and `next_poll_at`. A feed SHALL be covered only when its polling state has no consecutive failures, its last status is `200` or `304`, and its next poll is no more than 60 minutes overdue. Responses with `more` true SHALL NOT include `covered`.
+#### Scenario: Page boundaries and cursor
+- **WHEN** the server returns a page of items
+- **THEN** when the page is full, `cursor` SHALL be the last returned sequence and `more` SHALL be true
+- **AND** Otherwise `cursor` SHALL be the highest sequence that existed when the request started and `more` SHALL be false
+- **AND** An item SHALL appear once per page even when the caller has several live feed rows with its URL.
+
+#### Scenario: Final page reports feeds with current polling coverage
+- **WHEN** the server returns an items page
+- **THEN** when `more` is false, the response SHALL include `covered`: one entry per feed ID among those same subscriptions whose URL the server is polling successfully, with `feed_id`, `polled_at` (the time the last poll outcome was recorded) and `next_poll_at`
+- **AND** A feed SHALL be covered only when its polling state has no consecutive failures, its last status is `200` or `304`, and its next poll is no more than 60 minutes overdue
+- **AND** Responses with `more` true SHALL NOT include `covered`.
 
 #### Scenario: Items for other accounts' feeds
 - **WHEN** new items exist only for feeds the caller does not subscribe to
@@ -127,7 +151,16 @@ When `more` is false, the response SHALL include `covered`: one entry per feed I
 
 ### Requirement: Clients fill gaps from server items
 
-When the server reports `items: true`, the client SHALL pull item pages after each successful sync pull and after first-time setup, until `more` is false or 50 pages have been read, and SHALL persist the cursor locally. The cursor SHALL be cleared whenever the sync cursor is cleared. The client SHALL insert only items it does not already store, for feeds it has locally, preserving synced read and starred flags. When the server's published time is null the item SHALL use the server's first-seen time and be marked as date fallback. The client SHALL queue feed statistics for affected feeds and refresh the visible lists when items were inserted. A failed item pull SHALL NOT fail the sync pull or first-time setup; the next pull resumes from the stored cursor.
+When the server reports `items: true`, the client SHALL pull item pages after each successful sync pull and after first-time setup, until `more` is false or 50 pages have been read, and SHALL persist the cursor locally. The cursor SHALL be cleared whenever the sync cursor is cleared. The client SHALL insert only items it does not already store, for feeds it has locally, preserving synced read and starred flags.
+
+#### Scenario: Apply a pulled page to the library
+- **WHEN** the client processes polled items
+- **THEN** when the server's published time is null the item SHALL use the server's first-seen time and be marked as date fallback
+- **AND** The client SHALL queue feed statistics for affected feeds and refresh the visible lists when items were inserted.
+
+#### Scenario: Failed item pull resumes later
+- **WHEN** an item pull fails
+- **THEN** the sync pull or first-time setup SHALL continue, and the next item pull SHALL resume from the stored cursor
 
 #### Scenario: Item missed while offline
 - **WHEN** a feed published an item and dropped it from its body while no device was open
@@ -153,9 +186,14 @@ When the server reports `items: true`, the client SHALL pull item pages after ea
 
 ### Requirement: Account deletion removes unshared polling state
 
-When polling is enabled and an account is deleted through `DELETE /sync/account`, the server SHALL, after deleting the account, remove from the poll database every URL the account subscribed to (live or tombstoned) that no other live subscription in the sync database references, together with its `polled_feeds` row and its `polled_items` rows. A URL that another account still subscribes to SHALL keep its registry row and items. Failure of this step SHALL NOT fail the deletion; the daily maintenance pass, which rebuilds the registry from accounts that exist, are not rotated and have pulled within 14 days, SHALL then remove the URLs.
+When polling is enabled and an account is deleted through `DELETE /sync/account`, the server SHALL, after deleting the account, remove from the poll database every URL the account subscribed to (live or tombstoned) that no other live subscription in the sync database references, together with its `polled_feeds` row and its `polled_items` rows. A URL that another account still subscribes to SHALL keep its registry row and items.
 
-Accounts deleted by the daily retention cron SHALL NOT need this step: an account inactive for 365 days or rotated away has been outside the registry's 14-day window or rotated since before it was deleted, so its URLs have already left the registry and its items have already expired. Items of a URL removed by maintenance expire after 7 days as before.
+#### Scenario: Maintenance handles deferred polling cleanup
+- **WHEN** immediate polling cleanup fails or daily retention deletes the account
+- **THEN** failure of immediate polling cleanup SHALL leave the account deletion successful
+- **AND** daily maintenance SHALL remove URLs that have lost coverage, using the registry rules for non-rotated accounts that pulled within 14 days
+- **AND** items for URLs removed by maintenance SHALL expire after 7 days
+- **AND** daily account retention SHALL rely on this maintenance path without running immediate polling cleanup
 
 #### Scenario: Feeds only the deleted account followed
 - **WHEN** an account that was the only subscriber to a URL, including a private-feed URL with an embedded token, is deleted
