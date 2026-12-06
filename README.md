@@ -21,6 +21,7 @@ provides multi-device sync and AI agent integration.
 - **Sanitised articles**: feed and extracted article HTML passes through an allowlist sanitiser (DOMPurify) before it is stored and again before it is displayed. Relative images use the feed content's XML base, and remote image sources use the image proxy. The proxy checks file signatures when a host labels an image as generic binary data. Scripts, styles, forms, event handlers, `javascript:` links and same-origin frames are removed; figures, tables, links and media embeds are kept.
 
 Learn more about [Lidora](https://lidora.app/about), including its [privacy policy](https://lidora.app/privacy) and [terms](https://lidora.app/terms).
+The homepage and About page include a branded link preview for social apps.
 
 ## Develop
 
