@@ -11,7 +11,7 @@ import {
   trustedProxyClientIp,
   type ProxyGuardOptions,
 } from '../server/proxy-guard';
-import { ARTICLE_MAX_BYTES, FEED_MAX_BYTES, IMAGE_MAX_BYTES } from '../server/body-cap';
+import { ARTICLE_MAX_BYTES, FEED_MAX_BYTES } from '../server/body-cap';
 
 vi.mock('../server/origin-governor', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../server/origin-governor')>();
@@ -453,7 +453,7 @@ describe('response body caps', () => {
   it.each([
     ['/feed', FEED_MAX_BYTES, 'application/xml', PAGE_CSP],
     ['/article', ARTICLE_MAX_BYTES, 'text/html', PAGE_CSP],
-    ['/img', IMAGE_MAX_BYTES, 'image/png', 'sandbox'],
+    ['/img', 20 * MIB, 'image/png', 'sandbox'],
   ] as const)('rejects a declared oversize %s before reading it', async (path, cap, type, csp) => {
     const { stream, cancelled } = streamOf(cap + 1);
     stubStream(stream, { 'Content-Type': type, 'Content-Length': String(cap + 1) });
@@ -471,7 +471,7 @@ describe('response body caps', () => {
 
   it.each([
     ['/article', ARTICLE_MAX_BYTES, 'text/html'],
-    ['/img', IMAGE_MAX_BYTES, 'image/png'],
+    ['/img', 20 * MIB, 'image/png'],
   ] as const)('aborts a streamed oversize %s without reading it all', async (path, cap, type) => {
     const { stream, pulls, cancelled } = streamOf(Number.MAX_SAFE_INTEGER);
     stubStream(stream, { 'Content-Type': type });
@@ -486,7 +486,7 @@ describe('response body caps', () => {
 
   it.each([
     ['/article', ARTICLE_MAX_BYTES, 'text/html'],
-    ['/img', IMAGE_MAX_BYTES, 'image/png'],
+    ['/img', 20 * MIB, 'image/png'],
   ] as const)('aborts %s when the declared length understates the body', async (path, cap, type) => {
     const { stream } = streamOf(cap + MIB);
     stubStream(stream, { 'Content-Type': type, 'Content-Length': '10' });
@@ -499,7 +499,7 @@ describe('response body caps', () => {
   it.each([
     ['/feed', FEED_MAX_BYTES, 'application/xml'],
     ['/article', ARTICLE_MAX_BYTES, 'text/html'],
-    ['/img', IMAGE_MAX_BYTES, 'image/png'],
+    ['/img', 20 * MIB, 'image/png'],
   ] as const)('delivers a %s body of exactly the cap', async (path, cap, type) => {
     const { stream } = streamOf(cap);
     stubStream(stream, { 'Content-Type': type, 'Content-Length': String(cap) });
@@ -525,7 +525,7 @@ describe('response body caps', () => {
   it.each([
     ['/feed', FEED_MAX_BYTES, 'application/xml', PAGE_CSP],
     ['/article', ARTICLE_MAX_BYTES, 'text/html', PAGE_CSP],
-    ['/img', IMAGE_MAX_BYTES, 'image/png', 'sandbox'],
+    ['/img', 20 * MIB, 'image/png', 'sandbox'],
   ] as const)('caps streamed error responses from %s', async (path, cap, type, csp) => {
     const { stream, pulls, cancelled } = streamOf(Number.MAX_SAFE_INTEGER);
     stubStream(stream, { 'Content-Type': type }, 500);

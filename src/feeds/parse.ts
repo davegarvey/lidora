@@ -110,6 +110,7 @@ export function parseFeed(xml: string, baseUrl?: string): ParsedFeed | null {
             }
           }
         }
+        thumbnail ??= pickEnclosureImage(entry['enclosure'], entryBaseUrl);
         const result: Record<string, unknown> = {};
         if (fullHtml) result['_html'] = fullHtml;
         if (fullHtml && htmlBaseUrl) result['_htmlBaseUrl'] = htmlBaseUrl;
@@ -221,6 +222,24 @@ function pickThumbnail(entry: Record<string, unknown>): string | undefined {
   if (mediaThumb && typeof mediaThumb === 'object') {
     const href = (mediaThumb as Record<string, unknown>)['@_href'];
     if (typeof href === 'string') return href;
+  }
+  return undefined;
+}
+
+function pickEnclosureImage(raw: unknown, baseUrl?: string): string | undefined {
+  for (const candidate of Array.isArray(raw) ? raw : [raw]) {
+    if (!candidate || typeof candidate !== 'object') continue;
+    const enclosure = candidate as Record<string, unknown>;
+    const type = enclosure['@_type'];
+    const source = enclosure['@_url'];
+    if (typeof type !== 'string' || !type.trim().toLowerCase().startsWith('image/')) continue;
+    if (typeof source !== 'string' || !source.trim()) continue;
+    try {
+      const url = new URL(source, applyXmlBase(baseUrl, enclosure));
+      if (url.protocol === 'http:' || url.protocol === 'https:') return url.href;
+    } catch {
+      continue;
+    }
   }
   return undefined;
 }

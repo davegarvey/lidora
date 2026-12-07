@@ -209,7 +209,7 @@ The `/feed`, `/article` and `/img` endpoints SHALL limit requests per client IP 
 
 ### Requirement: Cap proxy response bodies
 
-`/feed` SHALL return at most 8 MiB, `/article` at most 5 MiB and `/img` at most 10 MiB of upstream body. The feed cache SHALL NOT buffer or retain more than 8 MiB for one response.
+`/feed` SHALL return at most 8 MiB, `/article` at most 5 MiB and `/img` at most 20 MiB of upstream body. The feed cache SHALL NOT buffer or retain more than 8 MiB for one response.
 
 #### Scenario: Declared oversize response
 - **WHEN** the upstream declares a `Content-Length` over the route’s cap
@@ -234,7 +234,7 @@ The `/feed`, `/article` and `/img` endpoints SHALL limit requests per client IP 
 
 #### Scenario: Declared oversize image is rejected
 
-- **WHEN** an upstream image response declares a `Content-Length` over 10 MiB
+- **WHEN** an upstream image response declares a `Content-Length` over 20 MiB
 - **THEN** the proxy SHALL return `502` with `Cache-Control: no-store` and the endpoint's isolation headers
 
 #### Scenario: Streamed oversize feed is rejected without full buffering
@@ -257,6 +257,11 @@ The `/feed`, `/article` and `/img` endpoints SHALL limit requests per client IP 
 #### Scenario: Body at the cap is delivered
 
 - **WHEN** an upstream body is exactly the cap size
+- **THEN** the proxy SHALL deliver it in full
+
+#### Scenario: Image above the previous cap is delivered
+
+- **WHEN** an upstream image body is larger than 10 MiB and no larger than 20 MiB
 - **THEN** the proxy SHALL deliver it in full
 
 ### Requirement: Isolate proxied responses from the application origin

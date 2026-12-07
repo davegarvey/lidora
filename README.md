@@ -211,7 +211,7 @@ clients then share one budget unless `TRUST_PROXY_HOPS` is set. IPv6 clients
 are keyed by /64 prefix.
 
 `/feed` responses are capped at 8 MiB, `/article` at 5 MiB and `/img` at
-10 MiB. A larger declared `Content-Length` returns `502`; a larger streamed
+20 MiB. A larger declared `Content-Length` returns `502`; a larger streamed
 body is aborted at the cap, which the browser sees as a failed request.
 Sync rate limits use Cloudflare's `CF-Connecting-IP`; `X-Forwarded-For` is
 ignored because clients can supply it themselves.
@@ -287,9 +287,10 @@ When `FEED_POLLING=true`, the Worker polls each distinct feed URL subscribed
 by a synced group that has pulled within the last 14 days, through the same
 cache, cooldowns and request governor as `/feed`. It stores, per feed URL and
 without any sync key, each new entry's title, link, author, date, excerpt,
-thumbnail URL and feed HTML when that is at most 64 KiB, together with the
-URL's validators and next poll time. Entries are deleted 7 days after they
-were first seen, and polling state is deleted once no group subscribes to
+thumbnail URL (which can come from an RSS image enclosure) and feed HTML when
+that is at most 64 KiB, together with the URL's validators and next poll
+time. Entries are deleted 7 days after they were first seen, and polling
+state is deleted once no group subscribes to
 the URL. `/sync/pull` records when a group was last active, at most once an
 hour, whether or not polling is enabled; polling and account retention both
 use it. Devices fetch these entries with `/sync/items` and keep only entries
