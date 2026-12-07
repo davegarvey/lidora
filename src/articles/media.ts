@@ -58,6 +58,22 @@ function rewriteSrcset(value: string, baseUrl: string | undefined): string {
     .join(', ');
 }
 
+export function findMatchingImageSrcset(doc: Document, image: string, baseUrl: string): string | undefined {
+  const target = imageUrl(image, baseUrl);
+  if (!target) return undefined;
+
+  for (const img of doc.querySelectorAll('img[srcset]')) {
+    const srcset = img.getAttribute('srcset') ?? '';
+    const src = img.getAttribute('src');
+    if ((src && imageUrl(src, baseUrl) === target)
+      || parseSrcset(srcset).some(({ url }) => imageUrl(url, baseUrl) === target)) {
+      const rewritten = rewriteSrcset(srcset, baseUrl);
+      if (rewritten) return rewritten;
+    }
+  }
+  return undefined;
+}
+
 export function prepareArticleMedia(html: string, baseUrl?: string): string {
   const doc = new DOMParser().parseFromString(html, 'text/html');
   for (const img of Array.from(doc.querySelectorAll('img'))) {
@@ -82,4 +98,23 @@ export function prepareArticleMedia(html: string, baseUrl?: string): string {
     else source.removeAttribute('srcset');
   }
   return doc.body.innerHTML;
+}
+
+export function sizeArticleImages(root: Pick<ParentNode, 'querySelectorAll'>, width: number): void {
+  if (!Number.isFinite(width) || width <= 0) return;
+  const sizes = `${Math.ceil(width)}px`;
+  for (const element of root.querySelectorAll('img[srcset], picture source[srcset]')) {
+    const candidates = parseSrcset(element.getAttribute('srcset') ?? '');
+    if (candidates.some(({ descriptor }) => /^[1-9][0-9]*w$/.test(descriptor))) {
+      if (element.getAttribute('sizes') !== sizes) element.setAttribute('sizes', sizes);
+    }
+  }
+}
+
+export function sizeArticleImageMarkup(html: string, width: number): string {
+  if (!html.includes('srcset=') || width <= 0) return html;
+  const template = document.createElement('template');
+  template.innerHTML = html;
+  sizeArticleImages(template.content, width);
+  return template.innerHTML;
 }

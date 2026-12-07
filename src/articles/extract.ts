@@ -1,5 +1,6 @@
 import { Readability } from '@mozilla/readability';
 import { fetchArticleHtml } from '../feeds/fetch';
+import { findMatchingImageSrcset } from './media';
 
 export interface ExtractResult {
   html: string;
@@ -92,7 +93,8 @@ export async function extractArticle(
   // Scan for the in-page hero tier BEFORE Readability runs — this Readability
   // version mutates the document in place, so a post-parse scan sees a gutted
   // body.
-  const inPageHero = findInPageHero(doc, articleUrl);
+  const heroUrl = heroFrom(ogUrl ?? undefined, articleUrl) ?? heroFrom(thumbnailUrl) ?? findInPageHero(doc, articleUrl);
+  const heroSrcset = heroUrl ? findMatchingImageSrcset(doc, heroUrl, articleUrl) : undefined;
 
   if (!doc.querySelector('base')) {
     const baseEl = doc.createElement('base');
@@ -112,9 +114,8 @@ export async function extractArticle(
 
   let content = rewriteImagesToProxy(article.content, articleUrl);
   content = fitMediaElements(content);
-  const heroUrl = heroFrom(ogUrl ?? undefined, articleUrl) ?? heroFrom(thumbnailUrl) ?? inPageHero;
   if (heroUrl) {
-    content = injectHeroImageProxy(content, heroUrl);
+    content = injectHeroImageProxy(content, heroUrl, heroSrcset);
   }
   return { html: content, title: article.title ?? undefined };
 }
@@ -189,7 +190,7 @@ export function fitMediaElements(html: string): string {
  *  (c) otherwise (zero images or only banner-proportioned ones) -> inject the
  *      hero as the first child of <body> and drop the banner images.
  */
-export function injectHeroImageProxy(html: string, heroUrl: string): string {
+export function injectHeroImageProxy(html: string, heroUrl: string, heroSrcset?: string): string {
   const doc = new DOMParser().parseFromString(html, 'text/html');
   const imgs = Array.from(doc.querySelectorAll('img'));
   const imgInfos: ImageInfo[] = imgs.map((img) => ({
@@ -207,6 +208,7 @@ export function injectHeroImageProxy(html: string, heroUrl: string): string {
   const hero = doc.createElement('img');
   hero.setAttribute('src', `/img?url=${encodeURIComponent(heroUrl)}`);
   hero.setAttribute('data-original-src', heroUrl);
+  if (heroSrcset) hero.setAttribute('srcset', heroSrcset);
   hero.setAttribute('style', 'max-width:100%;height:auto;display:block;margin:0 auto 1em');
   doc.body.insertBefore(hero, doc.body.firstChild);
   return doc.body.innerHTML;

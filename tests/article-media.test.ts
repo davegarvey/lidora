@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from 'vitest';
-import { prepareArticleMedia } from '../src/articles/media';
+import { findMatchingImageSrcset, prepareArticleMedia, sizeArticleImageMarkup, sizeArticleImages } from '../src/articles/media';
 
 function proxiedUrl(src: string | null): string | null {
   if (!src) return null;
@@ -46,4 +46,31 @@ describe('prepareArticleMedia', () => {
     expect(image.getAttribute('srcset')).toContain('/img?url=https%3A%2F%2Fexample.com%2Fb.svg 2x');
     expect(image.getAttribute('srcset')).not.toContain('data:');
   });
+});
+
+
+it('sizes width candidates before display and updates them without changing density candidates', () => {
+  const html = sizeArticleImageMarkup(
+    '<picture><source srcset="wide.png 1200w" sizes="100vw"><img srcset="small.png 400w, wide.png 1200w"></picture><img srcset="small.png 1x, wide.png 2x">',
+    565,
+  );
+  const doc = new DOMParser().parseFromString(html, 'text/html');
+  const variants = () => Array.from(doc.querySelectorAll('[srcset]'), (el) => el.getAttribute('sizes'));
+  expect(variants()).toEqual(['565px', '565px', null]);
+
+  sizeArticleImages(doc, 320);
+  expect(variants()).toEqual(['320px', '320px', null]);
+});
+
+it('finds the responsive variants of an exact hero candidate', () => {
+  const doc = new DOMParser().parseFromString(
+    '<img src="other.jpg" srcset="other.jpg 1200w"><img src="hero-small.jpg" srcset="hero-small.jpg 600w, hero.jpg 4000w">',
+    'text/html',
+  );
+  const srcset = findMatchingImageSrcset(doc, 'https://example.com/story/hero.jpg', 'https://example.com/story/index');
+  expect(srcset?.split(', ').map((value) => proxiedUrl(value.split(' ')[0]))).toEqual([
+    'https://example.com/story/hero-small.jpg',
+    'https://example.com/story/hero.jpg',
+  ]);
+  expect(findMatchingImageSrcset(doc, 'https://example.com/story/hero.jpg?v=2', 'https://example.com/story/index')).toBeUndefined();
 });
