@@ -111,6 +111,7 @@ describe('reading view article body', () => {
       feedId: 'f1',
       guid: 'g1',
       title: 'Title',
+      link: 'https://example.com/article',
       excerpt: '',
       publishedAt: 1000,
       updatedAt: 1000,
@@ -161,6 +162,20 @@ describe('reading view article body', () => {
     expect(img.hasAttribute('onerror')).toBe(false);
     expect(document.querySelector('.reading-content figcaption')?.textContent).toBe('Cap');
     expect(document.querySelector('.reading-content script')).toBeNull();
+  });
+
+  it('keeps the caption and publisher link when an image fails', async () => {
+    await vi.waitFor(() => expect(document.querySelector('.reading-content figure img')).not.toBeNull());
+    const img = document.querySelector('.reading-content figure img')!;
+    img.dispatchEvent(new Event('error'));
+
+    expect(img.hasAttribute('data-image-unavailable')).toBe(true);
+    expect(document.querySelector('.reading-content figcaption')?.textContent).toBe('Cap');
+    expect(document.querySelector('.reading-chrome a[aria-label="Open original"]')?.getAttribute('href'))
+      .toBe('https://example.com/article');
+
+    img.dispatchEvent(new Event('load'));
+    expect(img.hasAttribute('data-image-unavailable')).toBe(false);
   });
 
   it('shows unknown for an invalid stored date and keeps the article readable', async () => {

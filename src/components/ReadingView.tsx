@@ -3,6 +3,7 @@ import { useApp } from '../state';
 import { ArrowLeft, ChevronLeft, ChevronRight, ExternalLink, Star, ThumbsDown, ThumbsUp } from 'lucide-solid';
 import { openItemForReading } from '../articles/service';
 import { sanitiseArticleHtml } from '../articles/sanitise';
+import { sizeArticleImageMarkup, sizeArticleImages } from '../articles/media';
 import { FocusModeToggle } from './FocusModeToggle';
 import { navigateReaderByOffset } from '../readerNavigation';
 import { fullTimestamp, humanRelativeTime } from '../util/time';
@@ -11,7 +12,6 @@ import { SWIPE, swipeDirection, isVerticalDominant, clampTranslate } from '../ut
 export function ReadingView() {
   const ctx = useApp();
   const [body, setBody] = createSignal<string>('');
-  const safeBody = createMemo(() => sanitiseArticleHtml(body()));
   const [extractionFailed, setExtractionFailed] = createSignal(false);
   const [loading, setLoading] = createSignal(true);
   const [showChromeTitle, setShowChromeTitle] = createSignal(false);
@@ -22,6 +22,13 @@ export function ReadingView() {
   let containerRef: HTMLDivElement | undefined;
   let scrollRef: HTMLDivElement | undefined;
   let lastItemId: string | undefined;
+
+  const articleWidth = () => {
+    if (!scrollRef) return 0;
+    const { paddingLeft, paddingRight } = getComputedStyle(scrollRef);
+    return scrollRef.clientWidth - parseFloat(paddingLeft) - parseFloat(paddingRight);
+  };
+  const safeBody = createMemo(() => sizeArticleImageMarkup(sanitiseArticleHtml(body()), articleWidth()));
 
   const currentItem = () => ctx.state.currentItem;
   const bylineDate = createMemo(() => {
@@ -83,6 +90,27 @@ export function ReadingView() {
     observer.observe(el);
     syncLeft();
     onCleanup(() => observer.disconnect());
+  });
+
+  onMount(() => {
+    const el = scrollRef;
+    if (!el) return;
+    const onImageResult = (event: Event) => {
+      if (event.target instanceof HTMLImageElement) {
+        event.target.toggleAttribute('data-image-unavailable', event.type === 'error');
+      }
+    };
+    el.addEventListener('error', onImageResult, true);
+    el.addEventListener('load', onImageResult, true);
+    const observer = typeof ResizeObserver === 'undefined'
+      ? undefined
+      : new ResizeObserver(() => sizeArticleImages(el, articleWidth()));
+    observer?.observe(el);
+    onCleanup(() => {
+      observer?.disconnect();
+      el.removeEventListener('error', onImageResult, true);
+      el.removeEventListener('load', onImageResult, true);
+    });
   });
 
   createEffect(() => {
