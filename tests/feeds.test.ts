@@ -349,6 +349,55 @@ describe('feed image thumbnails', () => {
   });
 });
 
+describe('RSS image enclosures', () => {
+  function parseEnclosureItem(fields: string) {
+    const xml = `<?xml version="1.0"?>
+      <rss version="2.0" xmlns:media="http://search.yahoo.com/mrss/">
+        <channel xml:base="../photos/">
+          <title>Image of the Day</title>
+          <item xml:base="daily/">
+            <title>Crew inspects Orion</title>
+            <guid>orion</guid>
+            <link>https://example.com/orion</link>
+            ${fields}
+          </item>
+        </channel>
+      </rss>`;
+    return parseFeed(xml, 'https://example.com/feeds/rss.xml')?.items[0];
+  }
+
+  it('uses a single image attachment as the thumbnail without making it article HTML', () => {
+    const item = parseEnclosureItem(`
+      <description>The crew inspects Orion.</description>
+      <enclosure url="https://example.com/orion.jpg" type="image/jpeg" length="11275911"/>`);
+    expect(item).toMatchObject({
+      excerpt: 'The crew inspects Orion.',
+      thumbnail: 'https://example.com/orion.jpg',
+    });
+    expect(item?.html).toBeUndefined();
+  });
+
+  it('skips unusable attachments and resolves the first usable image against its XML base', () => {
+    const item = parseEnclosureItem(`
+      <enclosure url="audio.mp3" type="audio/mpeg"/>
+      <enclosure type="image/png"/>
+      <enclosure url="file:///photo.png" type="image/png"/>
+      <enclosure xml:base="orion/" url="crew.jpg" type="IMAGE/JPEG"/>
+      <enclosure url="another.jpg" type="image/jpeg"/>`);
+    expect(item?.thumbnail).toBe('https://example.com/photos/daily/orion/crew.jpg');
+  });
+
+  it.each([
+    '<media:thumbnail url="https://example.com/thumb.jpg"/>',
+    '<description><![CDATA[<img src="https://example.com/thumb.jpg">]]></description>',
+  ])('prefers an existing thumbnail source over an attachment (%s)', (fields) => {
+    const item = parseEnclosureItem(`
+      ${fields}
+      <enclosure url="photo.jpg" type="image/jpeg"/>`);
+    expect(item?.thumbnail).toBe('https://example.com/thumb.jpg');
+  });
+});
+
 describe('feed content base URLs', () => {
   it('preserves the effective Atom XML base through feed, entry and content', () => {
     const xml = `<?xml version="1.0"?>

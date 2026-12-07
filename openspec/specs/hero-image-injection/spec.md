@@ -100,7 +100,7 @@ When `extractArticle` parses the article HTML, it SHALL query `<meta property="o
 - **THEN** `extractArticle` SHALL fall through to the feed `thumbnail` parameter, and SHALL fall through to no hero if neither is present
 
 ### Requirement: Feed items SHALL store thumbnail URL
-The feed parser SHALL extract `media:thumbnail` and `media:content` URLs from RSS feed entries and store the first available URL on the item record as a `thumbnail` field. If neither is present, `thumbnail` SHALL be `null`.
+The feed parser SHALL store the selected thumbnail URL on the item record as a `thumbnail` field. It SHALL prefer supported media tags, then an inline HTML image, then a usable RSS image enclosure. If none yields a URL, `thumbnail` SHALL be `null`.
 
 #### Scenario: Feed entry has a media:thumbnail element
 - **WHEN** the feed parser processes an RSS entry containing `<media:thumbnail url="...">`
@@ -111,5 +111,5 @@ The feed parser SHALL extract `media:thumbnail` and `media:content` URLs from RS
 - **THEN** the content URL is extracted and stored on the item as `thumbnail`
 
 #### Scenario: Feed entry has neither media:thumbnail nor media:content
-- **WHEN** the feed parser processes an RSS entry with no `<media:thumbnail>` or `<media:content>` elements
+- **WHEN** the feed parser processes a feed entry with no usable media tag, inline HTML image, or RSS image enclosure
 - **THEN** the item's `thumbnail` field is set to `null`
