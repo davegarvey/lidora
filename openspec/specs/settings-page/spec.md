@@ -205,7 +205,11 @@ Irreversible or account-wide actions, namely deleting data from the server and s
 - **AND** the Settings section beneath SHALL remain open
 
 ### Requirement: Automatic article arrivals preference
-Appearance SHALL contain one immediately applied, locally persisted segmented control labelled `New articles` with the options `Wait`, `Add` and `Go to top`, described as `Wait holds new articles until you ask. Add puts them in the list and keeps your place. Go to top also returns you to them when you pause.` It SHALL default to `Wait` when absent, use existing accessible segmented-control conventions and SHALL NOT sync between devices. A stored boolean automatic-arrival value SHALL be read as `Add` when true and `Wait` otherwise. The preference SHALL govern background presentation, not data ingestion, explicit refresh, scope/filter changes, initial hydration or empty-list filling.
+Appearance SHALL contain one immediately applied, locally persisted segmented control labelled `New articles` with the options `Wait`, `Add` and `Go to top`, described as `Wait holds new articles until you ask. Add puts them in the list and keeps your place. Go to top also returns you to them when you pause.` It SHALL use existing accessible segmented-control conventions and SHALL NOT sync between devices.
+
+#### Scenario: Scope of the preference
+- **WHEN** articles are ingested, refreshed explicitly, rescoped, filtered, hydrated initially or used to fill an empty list
+- **THEN** the preference SHALL NOT affect them; it SHALL govern only background presentation
 
 #### Scenario: Existing installation has no preference
 - **WHEN** settings are loaded without a new-articles value
@@ -214,6 +218,10 @@ Appearance SHALL contain one immediately applied, locally persisted segmented co
 #### Scenario: Existing installation has automatic arrivals on
 - **WHEN** settings are loaded with the earlier automatic-arrival value set to true
 - **THEN** `Add` SHALL be selected
+
+#### Scenario: Existing installation has automatic arrivals off
+- **WHEN** settings are loaded with the earlier automatic-arrival value set to false
+- **THEN** `Wait` SHALL be selected
 
 #### Scenario: Enable with pending updates
 - **WHEN** the user selects `Add` or `Go to top` with held results

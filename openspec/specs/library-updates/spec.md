@@ -33,7 +33,12 @@ The client SHALL track work that may affect the selected list from fetch/sync or
 - **AND** the pending Show action SHALL remain available
 
 ### Requirement: Quiet feedback occupies existing chrome
-The client SHALL present neutral Header whisper feedback without adding vertical layout, overlaying articles or moving existing header controls. Library activity SHALL appear in existing mobile top-bar or desktop navigation chrome. List actions (the pending Show action and the go-to-top action) SHALL appear in the article list header, between the list title and its toggles. Where the list header scrolls with the list (phone widths), they SHALL instead appear in the top bar's status slot while the list is showing, and SHALL NOT also be exposed in the list header. The reading chrome SHALL NOT show library activity or pending list actions.
+The client SHALL present neutral Header whisper feedback without adding vertical layout, overlaying articles or moving existing header controls. Library activity SHALL appear in existing mobile top-bar or desktop navigation chrome. List actions (the pending Show action and the go-to-top action) SHALL appear in the article list header, between the list title and its toggles. The reading chrome SHALL NOT show library activity or pending list actions.
+
+#### Scenario: List header scrolls with the list
+- **WHEN** the list header is not sticky (phone widths) and the list is showing
+- **THEN** list actions SHALL appear in the top bar's status slot beside library activity
+- **AND** they SHALL NOT also be exposed in the list header
 
 #### Scenario: Passive activity timing and appearance
 - **WHEN** a background library operation starts
