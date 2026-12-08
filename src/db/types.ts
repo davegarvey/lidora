@@ -168,6 +168,8 @@ export const ARTICLE_LIST_WIDTH_MIN = 360;
 export const ARTICLE_LIST_WIDTH_MAX = 720;
 export const ARTICLE_LIST_WIDTH_DEFAULT = 432;
 
+export type NewArticlesMode = 'wait' | 'add' | 'top';
+
 export interface AppSettings {
   theme: ThemePreference;
   highContrast: boolean;
@@ -182,7 +184,7 @@ export interface AppSettings {
   articleListWidth?: number;
   articleListWidthCustomized?: boolean;
   focusMode?: boolean;
-  automaticallyShowNewArticles?: boolean;
+  newArticles?: NewArticlesMode;
   /** 128-bit sync key as base64url (22 chars). Null = sync not enabled. */
   syncKey?: string | null;
   /** Monotonic server timestamp of the last successful pull. */
@@ -210,7 +212,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   articleListWidth: ARTICLE_LIST_WIDTH_DEFAULT,
   articleListWidthCustomized: false,
   focusMode: false,
-  automaticallyShowNewArticles: false,
+  newArticles: 'wait',
   syncKey: null,
   lastSyncAt: null,
   lastStatsSyncAt: null,
