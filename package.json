@@ -64,7 +64,7 @@
     "typecheck": "tsc --noEmit"
   },
   "type": "module",
-  "version": "2.9.2",
+  "version": "2.10.0",
   "allowScripts": {
     "esbuild": true,
     "workerd": true,
