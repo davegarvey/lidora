@@ -4,7 +4,7 @@ import { getItemFlags, type ItemFlag } from '../db/flags';
 import { getFeedStats, listFeedStats, listPendingReadMarkers, applyRemoteStatistics } from '../db/stats';
 import { enqueueFeed, enqueueFlag, enqueueStats, enqueueReadMarker, enqueueStatsIfSync, clearAllDirty } from './queue';
 import { flushNow, scheduleFlush } from './push';
-import { pullItemsAfter, pullSince, pullStatsSince, register, type CoveredFeed, type PullPayload, type StatsPullPayload } from './client';
+import { pullBundle, pullItemsAfter, pullSince, pullStatsSince, register, type CoveredFeed, type ItemsPage, type PullPayload, type StatsPullPayload } from './client';
 import { setServerCoverage } from './coverage';
 import { applyRemoteState, canonicalizeLocalFeedIds, type RemotePayload, type RemoteFeed, type RemoteFlag } from './apply';
 import {
@@ -19,7 +19,7 @@ import {
 import { decodeItemId } from './itemId';
 import { markPullSuccess, markError } from './status';
 import type { Feed, Item, ItemInput } from '../db/types';
-import { isItemSyncAvailable, isStatsSyncAvailable } from './capabilities';
+import { getSyncCapabilities, isItemSyncAvailable, isStatsSyncAvailable } from './capabilities';
 import { parsedItemToItem } from '../feeds/parse';
 
 export const MAX_ITEM_PAGES_PER_PULL = 50;
@@ -155,8 +155,7 @@ export function toServerItems(rows: readonly unknown[], localFeedIds: ReadonlySe
  * flags, inserting only items this device does not already hold. Returns
  * the number of items inserted.
  */
-export async function runItemsPull(afterOverride?: number): Promise<number> {
-  if (!await isItemSyncAvailable()) return 0;
+async function applyItemsPages(firstPage?: ItemsPage, afterOverride?: number): Promise<number> {
   let cursor = afterOverride ?? (await getStoredLastItemsCursor()) ?? 0;
   const feeds = await listFeeds();
   const feedsById = new Map(feeds.map((feed) => [feed.id, feed]));
@@ -164,7 +163,7 @@ export async function runItemsPull(afterOverride?: number): Promise<number> {
   const touched = new Set<string>();
   let inserted = 0;
   for (let page = 0; page < MAX_ITEM_PAGES_PER_PULL; page++) {
-    const result = await pullItemsAfter(cursor);
+    const result = page === 0 && firstPage ? firstPage : await pullItemsAfter(cursor);
     const byFeed = new Map<string, ItemInput[]>();
     for (const item of toServerItems(result.items, localFeedIds)) {
       const group = byFeed.get(item.feedId) ?? [];
@@ -195,6 +194,11 @@ export async function runItemsPull(afterOverride?: number): Promise<number> {
   }
   if (touched.size > 0) scheduleFlush();
   return inserted;
+}
+
+export async function runItemsPull(afterOverride?: number): Promise<number> {
+  if (!await isItemSyncAvailable()) return 0;
+  return applyItemsPages(undefined, afterOverride);
 }
 
 async function applyCoverage(covered: CoveredFeed[], feedsById: ReadonlyMap<string, Feed>): Promise<void> {
@@ -350,7 +354,40 @@ export async function runPull(): Promise<number | null> {
   onSyncActivity?.(true);
   let libraryActivity = true;
   try {
+    const caps = await getSyncCapabilities();
     const since = (await getStoredLastSyncAt()) ?? 0;
+    if (caps.sync && caps.bundle === true) {
+      const statsSince = (await getStoredLastStatsSyncAt()) ?? 0;
+      const itemsAfter = (await getStoredLastItemsCursor()) ?? 0;
+      const bundle = await pullBundle({ since, statsSince, itemsAfter });
+      const offset = bundle.serverTime - Date.now();
+      await setStoredServerOffset(offset);
+      const payload = toRemotePayload(bundle);
+      if (payload.feeds.length === 0 && payload.flags.length === 0) {
+        await setStoredLastSyncAt(Math.max(since, bundle.serverTime));
+      } else {
+        await applyRemoteState(payload, offset);
+        await setStoredLastSyncAt(Math.max(since, bundle.serverTime));
+        scheduleFlush();
+        await onSync?.();
+      }
+      if (caps.items && bundle.items) {
+        try {
+          if (await applyItemsPages(bundle.items, itemsAfter) > 0) await onSync?.(false);
+        } catch (e) {
+          console.error('Failed to pull server-polled items:', e);
+        }
+      }
+      onSyncActivity?.(false);
+      libraryActivity = false;
+      if (caps.stats) {
+        await applyStatsPayload({ serverTime: bundle.serverTime, stats: bundle.stats, markers: bundle.markers });
+        await setStoredLastStatsSyncAt(Math.max(statsSince, bundle.serverTime));
+      }
+      markPullSuccess();
+      return Math.max(since, bundle.serverTime);
+    }
+
     const pull = await pullSince(since);
     const offset = pull.serverTime - Date.now();
     await setStoredServerOffset(offset);

@@ -8,7 +8,7 @@ provides multi-device sync and AI agent integration.
 
 - **Local-only**: subscriptions, items, read/starred state, and lifetime reading statistics live in IndexedDB.
 - **Multi-device sync**: optional D1-backed sync via Cloudflare Workers (pairing-code based), including exact group read-once deduplication and approximate observed volume. You can delete your server-side sync data from Settings → Server data.
-- **Server-side polling**: on Workers, synced subscriptions are polled every 30 minutes, so items published while no device is open still arrive. Synced devices then leave the feeds the server is polling successfully to the server and pull its entries every 15 minutes while in use, rather than fetching each feed themselves.
+- **Server-side polling**: on Workers, synced subscriptions are polled adaptively (every 30 minutes for active feeds, backing off up to 12 hours for quiet feeds), so items published while no device is open still arrive. Synced devices then leave the feeds the server is polling successfully to the server and pull its entries every 15 minutes while in use, rather than fetching each feed themselves.
 - **Refresh while in use**: automatic refreshes pause when the page is hidden or after 5 minutes without input, and catch up on the next interaction.
 - **Quiet library updates**: one neutral header spinner covers fetching, processing and applying updates; refresh buttons and individual feed rows stay still. Background arrivals stay out of the current article order until you choose `Show N new` (or `Show updates`). Set **New articles** in Appearance to `Add` to apply them as they arrive while keeping your place, with an `N new above` action in the list header when they land above the viewport, or to `Go to top` to also return to them after three seconds without input; this preference is local to each device and defaults to `Wait`. Explicit refreshes and new filters still apply immediately.
 - **AI agent connector**: a remote MCP server with OAuth lets chat and coding agents read subscriptions, statistics and recent articles, and manage subscriptions, after one approval. An OpenAPI document describes the sync API for other tools.
@@ -69,23 +69,27 @@ npx wrangler d1 create sift-poll
 
 Copy the returned database ID into the `POLL_DB` entry in `wrangler.toml`.
 Polling runs only when `FEED_POLLING = "true"` and the binding is present.
-The Worker checks for due feeds every 10 minutes; each feed is normally
-scheduled every 30 minutes. The default batch is 50 feeds per run, enough for
-about 150 distinct feeds at that interval. A full batch measured about 255 D1
-queries and 555 subrequests, within Workers Paid limits but above the Free
-plan's 50 subrequests per invocation. Remove `FEED_POLLING` to disable polling;
-browsers continue fetching feeds either way.
+The Worker checks for due feeds every 10 minutes; active feeds are scheduled
+every 30 minutes and quiet feeds back off exponentially up to 12 hours, while
+honoring upstream freshness headers and feed hints (`<ttl>`, `<sy:updatePeriod>`).
+The default batch is 50 feeds per run, which stays within Workers Paid limits
+(above the Free plan's 50 subrequests per invocation). Remove `FEED_POLLING` to
+disable polling; browsers continue fetching feeds either way.
 
 The upstream User-Agent identifies the current Lidora package version and links
 to the public About page.
 
-Two Workers rate limiting bindings, `PROXY_FETCH_LIMITER` and
-`PROXY_IMAGE_LIMITER`, enforce the per-client proxy limits described under
-[Proxy limits](#proxy-limits). They are declared in `wrangler.toml` and need
-Wrangler 4.36 or later. Their `namespace_id` values (`7301` and `7302`) must be
-unique within your Cloudflare account; change them if your account already uses
-those IDs. Without the bindings the Worker falls back to a per-isolate limiter,
-which is less accurate but keeps the proxy working.
+Workers rate limiting bindings (`PROXY_FETCH_LIMITER`, `PROXY_IMAGE_LIMITER`,
+`SYNC_READ_LIMITER`, `SYNC_WRITE_LIMITER`, and `SYNC_ITEMS_LIMITER`) enforce
+per-client proxy limits and high-frequency sync limits without D1 writes. They
+are declared in `wrangler.toml` and need Wrangler 4.36 or later. Their
+`namespace_id` values (`7301`–`7305`) must be unique within your Cloudflare
+account; change them if your account already uses those IDs. Without the
+bindings the Worker falls back to per-isolate or D1-backed limiters.
+
+Workers Logs and Traces (`[observability]`) are enabled in `wrangler.toml` at
+a 10% head sampling rate so you can monitor D1 query counts, CPU time, and cache
+hit rates.
 
 Set a billing alert in the Cloudflare dashboard (Billing, Notifications) for
 Workers usage. A per-address limit bounds one source but not many, and an
@@ -293,7 +297,7 @@ time. Entries are deleted 7 days after they were first seen, and polling
 state is deleted once no group subscribes to
 the URL. `/sync/pull` records when a group was last active, at most once an
 hour, whether or not polling is enabled; polling and account retention both
-use it. Devices fetch these entries with `/sync/items` and keep only entries
+use it. Devices fetch these entries with `/sync/items` (or combined `/sync/bundle` on regular pulls) and keep only entries
 they do not already hold. The final page of `/sync/items` also lists the
 caller's feeds whose last poll succeeded and whose next poll is no more than
 an hour overdue; for 45 minutes after that report, a device does not refresh

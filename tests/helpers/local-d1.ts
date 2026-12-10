@@ -168,7 +168,7 @@ export class LocalD1Database {
   async batch(stmts: any[]): Promise<unknown[]> {
     const out: unknown[] = [];
     for (const s of stmts) {
-      out.push(s.run ? await s.run() : { results: [], success: true, meta: {} });
+      out.push(s.all ? await s.all() : s.run ? await s.run() : { results: [], success: true, meta: {} });
     }
     return out;
   }
@@ -507,6 +507,8 @@ export class LocalD1Database {
                 const delta = parseInt(arith[3], 10);
                 row[col] = arith[2] === '+' ? current + delta : current - delta;
               }
+            } else if (/^\d+$/.test(expr)) {
+              row[col] = parseInt(expr, 10);
             } else {
               row[col] = expr;
             }
@@ -657,6 +659,15 @@ export class LocalD1Database {
     if (ltMatch) {
       const col = ltMatch[1];
       return { matches: row[col] != null && (row[col] as number) < (_params[offset] as number), nextOffset: offset + 1 };
+    }
+
+    // column IN (SELECT value FROM json_each(?))
+    const inJsonMatch = trimmed.match(/^(\w+)\s+IN\s*\(\s*SELECT\s+value\s+FROM\s+json_each\(\?\)\s*\)$/i);
+    if (inJsonMatch) {
+      const col = inJsonMatch[1];
+      const raw = _params[offset];
+      const values = Array.isArray(raw) ? raw : JSON.parse(String(raw ?? '[]')) as unknown[];
+      return { matches: values.includes(row[col]), nextOffset: offset + 1 };
     }
 
     // column = 1 (literal integer)

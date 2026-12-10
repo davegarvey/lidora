@@ -8,6 +8,7 @@ export interface SyncCapabilities {
   sync: boolean;
   stats: boolean;
   items: boolean;
+  bundle?: boolean;
 }
 
 let cached: SyncCapabilities | null = null;
@@ -17,14 +18,19 @@ export async function getSyncCapabilities(fetchImpl: typeof fetch = fetch): Prom
   try {
     const res = await fetchImpl('/sync/capabilities', { method: 'GET' });
     if (!res.ok) {
-      cached = { sync: false, stats: false, items: false };
+      cached = { sync: false, stats: false, items: false, bundle: false };
       return cached;
     }
-    const body = (await res.json()) as { sync?: boolean; stats?: boolean; items?: boolean };
-    cached = { sync: body.sync === true, stats: body.stats === true, items: body.items === true };
+    const body = (await res.json()) as { sync?: boolean; stats?: boolean; items?: boolean; bundle?: boolean };
+    cached = {
+      sync: body.sync === true,
+      stats: body.stats === true,
+      items: body.items === true,
+      bundle: body.bundle === true,
+    };
     return cached;
   } catch {
-    cached = { sync: false, stats: false, items: false };
+    cached = { sync: false, stats: false, items: false, bundle: false };
     return cached;
   }
 }
@@ -41,6 +47,11 @@ export async function isStatsSyncAvailable(fetchImpl: typeof fetch = fetch): Pro
 export async function isItemSyncAvailable(fetchImpl: typeof fetch = fetch): Promise<boolean> {
   const capabilities = await getSyncCapabilities(fetchImpl);
   return capabilities.sync && capabilities.items;
+}
+
+export async function isBundleSyncAvailable(fetchImpl: typeof fetch = fetch): Promise<boolean> {
+  const capabilities = await getSyncCapabilities(fetchImpl);
+  return capabilities.sync && capabilities.bundle === true;
 }
 
 export function resetSyncCapabilityCache(): void {

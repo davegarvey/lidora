@@ -11,6 +11,7 @@ export const FEED_CACHE_MAX_FRESHNESS_MS = 24 * 60 * 60_000;
 export const FEED_STALE_RETENTION_MS = 24 * 60 * 60_000;
 export const FEED_CACHE_MAX_ENTRIES = 256;
 export const FEED_CACHE_MAX_TOTAL_BYTES = 32 * 1024 * 1024;
+export const FEED_CACHE_MAX_TOTAL_BYTES_WORKER = 12 * 1024 * 1024;
 export const FEED_CACHE_MAX_BODY_BYTES = FEED_MAX_BYTES;
 export const FEED_RETRY_FALLBACK_MS = 30 * 60_000;
 export const FEED_RETRY_MAX_MS = 24 * 60 * 60_000;
@@ -18,7 +19,8 @@ export const FEED_RETRY_MAX_MS = 24 * 60 * 60_000;
 const DENY_HOST_SUFFIXES = ['.localhost', '.localdomain', '.local', '.internal'];
 const DOH_URL = 'https://cloudflare-dns.com/dns-query';
 const DOH_TIMEOUT_MS = 5_000;
-const TARGET_CACHE_TTL_MS = 5 * 60_000;
+const TARGET_CACHE_TTL_MS = 30 * 60_000;
+const TARGET_CACHE_MAX_ENTRIES = 2048;
 const MAX_REDIRECTS = 5;
 const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
 const TRANSIENT_FAILURE_STATUSES = new Set([408, 419, 425, 429]);
@@ -47,7 +49,7 @@ interface FeedRepresentationStore {
   put(upstream: string, entry: CachedFeed): Promise<void>;
 }
 
-interface CacheApiLike {
+export interface CacheApiLike {
   match(request: Request): Promise<Response | undefined>;
   put(request: Request, response: Response): Promise<void>;
 }
@@ -75,6 +77,7 @@ const WORKER_FETCHED_AT_HEADER = 'X-Lidora-Cache-Fetched-At';
 const WORKER_RETRY_AT_HEADER = 'X-Lidora-Cache-Retry-At';
 const WORKER_FRESH_UNTIL_HEADER = 'X-Lidora-Cache-Fresh-Until';
 const WORKER_REDIRECT_URL_HEADER = 'X-Lidora-Permanent-Redirect';
+const WORKER_DNS_DENIED_HEADER = 'X-Lidora-Dns-Denied';
 const feedCache = new Map<string, CachedFeed>();
 let feedCacheBytes = 0;
 const feedRevalidations = new Map<string, Promise<RevalidationResult>>();
@@ -228,6 +231,20 @@ async function isDeniedTarget(hostname: string, signal?: AbortSignal): Promise<b
   if (cached && Date.now() - cached.at < TARGET_CACHE_TTL_MS) {
     return cached.decision;
   }
+  const cache = getWorkerCache();
+  const dnsCacheKey = cache ? new Request(`https://lidora.invalid/__dns_target/${encodeURIComponent(hostname)}`, { method: 'GET' }) : null;
+  if (cache && dnsCacheKey) {
+    try {
+      const hit = await cache.match(dnsCacheKey);
+      const flag = hit?.headers.get(WORKER_DNS_DENIED_HEADER);
+      if (flag === '0' || flag === '1') {
+        const decision = flag === '1';
+        setTargetCache(hostname, decision);
+        return decision;
+      }
+    } catch {
+    }
+  }
   const ips = await resolveHost(hostname, signal);
   // Fail closed: an unresolvable DoH result refuses the target.
   let decision = true;
@@ -246,8 +263,30 @@ async function isDeniedTarget(hostname: string, signal?: AbortSignal): Promise<b
       }
     }
   }
-  targetCache.set(hostname, { decision, at: Date.now() });
+  setTargetCache(hostname, decision);
+  if (cache && dnsCacheKey && ips !== null) {
+    try {
+      await cache.put(dnsCacheKey, new Response(null, {
+        status: 200,
+        headers: {
+          'Cache-Control': `public, max-age=${Math.floor(TARGET_CACHE_TTL_MS / 1000)}`,
+          [WORKER_DNS_DENIED_HEADER]: decision ? '1' : '0',
+        },
+      }));
+    } catch {
+    }
+  }
   return decision;
+}
+
+function setTargetCache(hostname: string, decision: boolean): void {
+  targetCache.delete(hostname);
+  targetCache.set(hostname, { decision, at: Date.now() });
+  while (targetCache.size > TARGET_CACHE_MAX_ENTRIES) {
+    const oldest = targetCache.keys().next().value;
+    if (oldest === undefined) break;
+    targetCache.delete(oldest);
+  }
 }
 
 function parseUpstreamUrl(raw: string): URL | null {
@@ -498,6 +537,7 @@ function responseHeaders(entry: CachedFeed, ageSeconds: number, state: FeedCache
     Age: String(ageSeconds),
     'X-Lidora-Cache': state,
     'X-Lidora-Request-Source': 'feed-cache',
+    'X-Lidora-Fresh-Until': String(entry.freshUntil),
   });
   if (entry.etag) headers.set('ETag', entry.etag);
   if (entry.lastModified) headers.set('Last-Modified', entry.lastModified);
@@ -542,7 +582,7 @@ const memoryFeedStore: FeedRepresentationStore = {
   },
 };
 
-function getWorkerCache(): CacheApiLike | null {
+export function getWorkerCache(): CacheApiLike | null {
   const cacheStorage = (globalThis as typeof globalThis & { caches?: CacheStorageLike }).caches;
   return cacheStorage?.default ?? null;
 }
@@ -605,6 +645,8 @@ function workerFeedStore(cache: CacheApiLike): FeedRepresentationStore {
 }
 
 async function getCachedFeed(upstream: string): Promise<CachedFeed | undefined> {
+  const mem = await memoryFeedStore.get(upstream);
+  if (mem) return mem;
   const cache = getWorkerCache();
   if (cache) {
     const entry = await workerFeedStore(cache).get(upstream);
@@ -613,7 +655,7 @@ async function getCachedFeed(upstream: string): Promise<CachedFeed | undefined> 
       return entry;
     }
   }
-  return memoryFeedStore.get(upstream);
+  return undefined;
 }
 
 async function storeCachedFeed(upstream: string, entry: CachedFeed): Promise<void> {
@@ -630,10 +672,11 @@ function deleteFeedCacheEntry(upstream: string): void {
 }
 
 function touchFeedCache(upstream: string, entry: CachedFeed): void {
+  const maxBytes = getWorkerCache() ? FEED_CACHE_MAX_TOTAL_BYTES_WORKER : FEED_CACHE_MAX_TOTAL_BYTES;
   deleteFeedCacheEntry(upstream);
   feedCache.set(upstream, entry);
   feedCacheBytes += entry.body.byteLength;
-  while (feedCache.size > FEED_CACHE_MAX_ENTRIES || feedCacheBytes > FEED_CACHE_MAX_TOTAL_BYTES) {
+  while (feedCache.size > FEED_CACHE_MAX_ENTRIES || feedCacheBytes > maxBytes) {
     const oldest = feedCache.keys().next().value;
     if (oldest === undefined || oldest === upstream) break;
     deleteFeedCacheEntry(oldest);

@@ -127,3 +127,7 @@ permanent feed redirect before migrating subscriptions and retained entries.
 Migration `server/migrations-poll/0003_feed_body_hash.sql` adds the nullable
 `body_hash` (SHA-256 of the last successfully stored feed body). A matching
 body is not parsed or written again.
+
+Migration `server/migrations-poll/0004_adaptive_polling.sql` adds
+`unchanged_streak` to `polled_feeds` so consecutive unchanged polls back off
+exponentially up to 12 hours and snap back to 30 minutes when new items arrive.

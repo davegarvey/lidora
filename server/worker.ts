@@ -11,6 +11,9 @@ interface WorkerBindings {
   POLL_DB?: D1Database;
   PROXY_FETCH_LIMITER?: RateLimit;
   PROXY_IMAGE_LIMITER?: RateLimit;
+  SYNC_READ_LIMITER?: RateLimit;
+  SYNC_WRITE_LIMITER?: RateLimit;
+  SYNC_ITEMS_LIMITER?: RateLimit;
   FEED_POLLING?: string;
   FEED_POLL_BATCH?: string;
   POLL_DB_MAX_BYTES?: string;
@@ -35,6 +38,11 @@ function buildApp(env: WorkerBindings) {
       fetchLimiter: env.PROXY_FETCH_LIMITER,
       imageLimiter: env.PROXY_IMAGE_LIMITER,
       clientIp: (c) => c.req.header('CF-Connecting-IP'),
+    },
+    syncLimiters: {
+      read: env.SYNC_READ_LIMITER,
+      write: env.SYNC_WRITE_LIMITER,
+      items: env.SYNC_ITEMS_LIMITER,
     },
   });
   app.all('*', (c) => {

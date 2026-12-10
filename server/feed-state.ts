@@ -10,14 +10,23 @@ const schemaReady = new WeakMap<D1Database, Promise<void>>();
 async function ensureSchema(db: D1Database): Promise<void> {
   let ready = schemaReady.get(db);
   if (!ready) {
-    ready = db.prepare(
-      `CREATE TABLE IF NOT EXISTS feed_fetch_failures (
-        feed_key TEXT PRIMARY KEY,
-        status INTEGER NOT NULL,
-        retry_at INTEGER NOT NULL,
-        updated_at INTEGER NOT NULL
-      )`,
-    ).run().then(() => undefined);
+    ready = (async () => {
+      try {
+        const exists = await db
+          .prepare("SELECT 1 AS ok FROM sqlite_master WHERE type = 'table' AND name = 'feed_fetch_failures'")
+          .first<{ ok: number }>();
+        if (exists) return;
+      } catch {
+      }
+      await db.prepare(
+        `CREATE TABLE IF NOT EXISTS feed_fetch_failures (
+          feed_key TEXT PRIMARY KEY,
+          status INTEGER NOT NULL,
+          retry_at INTEGER NOT NULL,
+          updated_at INTEGER NOT NULL
+        )`,
+      ).run();
+    })();
     schemaReady.set(db, ready);
   }
   try {

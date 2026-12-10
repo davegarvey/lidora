@@ -31,6 +31,29 @@ name = "PROXY_IMAGE_LIMITER"
 namespace_id = "7302"
 simple = { limit = 600, period = 60 }
 
+[[ratelimits]]
+name = "SYNC_READ_LIMITER"
+namespace_id = "7303"
+simple = { limit = 60, period = 60 }
+
+[[ratelimits]]
+name = "SYNC_WRITE_LIMITER"
+namespace_id = "7304"
+simple = { limit = 60, period = 60 }
+
+[[ratelimits]]
+name = "SYNC_ITEMS_LIMITER"
+namespace_id = "7305"
+simple = { limit = 120, period = 60 }
+
+[observability]
+enabled = true
+head_sampling_rate = 0.1
+
+[observability.traces]
+enabled = true
+head_sampling_rate = 0.1
+
 [vars]
 FEED_POLLING = "true"
 

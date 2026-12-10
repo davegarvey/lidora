@@ -161,4 +161,50 @@ describe('upstream proxy response isolation', () => {
     expect(response.status).toBe(400);
     expectIsolated(response, PAGE_CSP);
   });
+
+  it('caches successful 200 image responses in Worker Cache API and never caches errors', async () => {
+    const store = new Map<string, Response>();
+    vi.stubGlobal('caches', {
+      default: {
+        async match(req: Request) {
+          const hit = store.get(req.url);
+          return hit ? hit.clone() : undefined;
+        },
+        async put(req: Request, res: Response) {
+          const buf = await res.arrayBuffer();
+          store.set(req.url, new Response(buf, { status: res.status, headers: res.headers }));
+        },
+      },
+    });
+    let calls = 0;
+    let status = 200;
+    vi.stubGlobal('fetch', (async () => {
+      calls += 1;
+      return status === 200
+        ? new Response('png-bytes', { status: 200, headers: { 'Content-Type': 'image/png' } })
+        : new Response('missing', { status });
+    }) as typeof globalThis.fetch);
+
+    const app = createApp();
+    const first = await app.request(proxied('/img', '/cached.png'));
+    expect(first.status).toBe(200);
+    expect(await first.text()).toBe('png-bytes');
+    expect(calls).toBe(1);
+
+    await Promise.resolve();
+    const second = await app.request(proxied('/img', '/cached.png'));
+    expect(second.status).toBe(200);
+    expect(second.headers.get('X-Lidora-Cache')).toBe('hit');
+    expect(second.headers.get('X-Lidora-Request-Source')).toBe('image-cache');
+    expectIsolated(second, 'sandbox');
+    expect(await second.text()).toBe('png-bytes');
+    expect(calls).toBe(1);
+
+    status = 404;
+    const errFirst = await app.request(proxied('/img', '/missing.png'));
+    expect(errFirst.status).toBe(404);
+    const errSecond = await app.request(proxied('/img', '/missing.png'));
+    expect(errSecond.status).toBe(404);
+    expect(calls).toBe(3);
+  });
 });

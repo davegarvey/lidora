@@ -1,18 +1,20 @@
 import type { MetadataFetch } from './agent/oauth/provider';
 import { oauthAuthenticator } from './agent/oauth/authenticate';
-import { Hono, type Env, type MiddlewareHandler } from 'hono';
+import { Hono, type Context, type Env, type MiddlewareHandler } from 'hono';
 import {
   getUpstreamUrl,
   fetchUpstreamWithPolicy,
   fetchFeedCached,
+  getWorkerCache,
   cancelResponse,
   badRequest,
   badGateway,
 } from './fetch';
+import { sha256Hex } from './sync/tokens';
 import { assertNoUrlLog } from './log';
 import { ARTICLE_MAX_BYTES, FEED_MAX_BYTES, IMAGE_MAX_BYTES, capBody, declaredLengthExceeds } from './body-cap';
 import { proxyGuard, type ProxyGuardOptions } from './proxy-guard';
-import { createSyncRoutes } from './sync/routes';
+import { createSyncRoutes, type SyncLimiters } from './sync/routes';
 import { createOAuthRoutes } from './agent/oauth';
 import { createMcpRoutes } from './agent/mcp';
 
@@ -20,6 +22,16 @@ export type AppEnv = Env;
 
 const PROXY_CSP = "default-src 'none'; sandbox";
 const IMAGE_CSP = 'sandbox';
+const IMAGE_CACHE_MAX_BYTES = 10 * 1024 * 1024;
+
+function runInBackground(c: Context, work: Promise<unknown>): void {
+  const safe = work.catch(() => undefined);
+  try {
+    c.executionCtx.waitUntil(safe);
+  } catch {
+    void safe;
+  }
+}
 
 function sniffImageContentType(bytes: Uint8Array): string | undefined {
   const text = (start: number, length: number) => String.fromCharCode(...bytes.subarray(start, start + length));
@@ -114,6 +126,7 @@ function proxyError(response: Response): Response {
 
 export interface CreateAppOptions {
   proxy?: ProxyGuardOptions;
+  syncLimiters?: SyncLimiters;
   db?: D1Database;
   pollDb?: D1Database;
   publicUrl?: string;
@@ -260,6 +273,31 @@ export function createApp<E extends Env = AppEnv>(options: CreateAppOptions = {}
     if (!upstream) return badRequest('Missing or invalid `url` query parameter');
     assertNoUrlLog(upstream);
 
+    const cache = getWorkerCache();
+    const imgCacheKey = cache
+      ? new Request(`https://lidora.invalid/__img_cache/${await sha256Hex(upstream)}`, { method: 'GET' })
+      : null;
+    if (cache && imgCacheKey) {
+      try {
+        const hit = await cache.match(imgCacheKey);
+        if (hit && hit.status === 200) {
+          const cachedType = hit.headers.get('Content-Type')?.trim();
+          if (cachedType && /^image\//i.test(cachedType)) {
+            return new Response(hit.body, {
+              status: 200,
+              headers: {
+                'Content-Type': cachedType,
+                'Cache-Control': 'public, max-age=2592000, immutable',
+                'X-Lidora-Cache': 'hit',
+                'X-Lidora-Request-Source': 'image-cache',
+              },
+            });
+          }
+        }
+      } catch {
+      }
+    }
+
     let upstreamRes: Response;
     try {
       upstreamRes = await fetchUpstreamWithPolicy(upstream, {}, { db, route: 'image' });
@@ -302,7 +340,19 @@ export function createApp<E extends Env = AppEnv>(options: CreateAppOptions = {}
     headers.set('Content-Type', contentType);
     headers.set('Cache-Control', 'public, max-age=2592000, immutable');
     headers.set('X-Lidora-Request-Source', upstreamRes.headers.get('X-Lidora-Request-Source') ?? 'upstream');
-    return new Response(capBody(body, IMAGE_MAX_BYTES), { status: upstreamRes.status, headers });
+    const response = new Response(capBody(body, IMAGE_MAX_BYTES), { status: upstreamRes.status, headers });
+    if (cache && imgCacheKey && upstreamRes.status === 200 && !declaredLengthExceeds(upstreamRes.headers, IMAGE_CACHE_MAX_BYTES)) {
+      const cacheClone = response.clone();
+      const cacheEntry = new Response(capBody(cacheClone.body, IMAGE_CACHE_MAX_BYTES), {
+        status: 200,
+        headers: {
+          'Content-Type': contentType,
+          'Cache-Control': 'public, max-age=2592000, immutable',
+        },
+      });
+      runInBackground(c, cache.put(imgCacheKey, cacheEntry));
+    }
+    return response;
   });
 
   // Sync routes — only registered when a D1 binding is provided.
@@ -316,7 +366,7 @@ export function createApp<E extends Env = AppEnv>(options: CreateAppOptions = {}
       c.res.headers.set('Content-Security-Policy', "frame-ancestors 'none'");
     });
     app.route('/', createMcpRoutes({ db, pollDb, publicUrl, oauth }));
-    const syncApp = createSyncRoutes(db, { pollDb, oauth });
+    const syncApp = createSyncRoutes(db, { pollDb, oauth, limiters: options.syncLimiters });
     app.route('/', syncApp);
     if (scheduledHandler) {
       // Mount scheduled handler as a module-level export so worker.ts can hook it.

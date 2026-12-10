@@ -606,6 +606,107 @@ describe('server feed polling', () => {
       await mf.dispose();
     }
   });
+
+  it('backs off unchanged feeds adaptively up to 12 hours and snaps back on new items', async () => {
+    let body = rss([{ guid: 'one' }]);
+    let etag = '"v1"';
+    const upstream: Upstream = {
+      requests: [],
+      respond: () => new Response(body, { headers: { ETag: etag } }),
+    };
+    const mf = await createMf(upstream);
+    try {
+      const key = makeSyncKey('adaptive');
+      await register(mf, key);
+      const url = 'http://93.184.216.34/adaptive.xml';
+      await subscribe(mf, key, 'f', url);
+      await pull(mf, key);
+
+      const db = await pollDb(mf);
+      await runCron(mf);
+      let row = await db.prepare('SELECT unchanged_streak, next_poll_at, updated_at FROM polled_feeds WHERE feed_url = ?')
+        .bind(url).first<{ unchanged_streak: number; next_poll_at: number; updated_at: number }>();
+      expect(row?.unchanged_streak).toBe(0);
+      expect(row!.next_poll_at - row!.updated_at).toBe(30 * 60_000);
+
+      for (const expectedHours of [1, 2, 4]) {
+        await clearFeedCache(mf, url);
+        await db.prepare('UPDATE polled_feeds SET next_poll_at = 0 WHERE feed_url = ?').bind(url).run();
+        await runCron(mf);
+        row = await db.prepare('SELECT unchanged_streak, next_poll_at, updated_at FROM polled_feeds WHERE feed_url = ?')
+          .bind(url).first<{ unchanged_streak: number; next_poll_at: number; updated_at: number }>();
+        expect(row!.next_poll_at - row!.updated_at).toBe(expectedHours * 60 * 60_000);
+      }
+
+      body = rss([{ guid: 'one' }, { guid: 'two' }]);
+      etag = '"v2"';
+      await clearFeedCache(mf, url);
+      await db.prepare('UPDATE polled_feeds SET next_poll_at = 0 WHERE feed_url = ?').bind(url).run();
+      await runCron(mf);
+      row = await db.prepare('SELECT unchanged_streak, next_poll_at, updated_at FROM polled_feeds WHERE feed_url = ?')
+        .bind(url).first<{ unchanged_streak: number; next_poll_at: number; updated_at: number }>();
+      expect(row?.unchanged_streak).toBe(0);
+      expect(row!.next_poll_at - row!.updated_at).toBe(30 * 60_000);
+    } finally {
+      await mf.dispose();
+    }
+  });
+
+  it('honors upstream Cache-Control freshness hints and pre-filters known GUIDs', async () => {
+    let body = rss([{ guid: 'one' }]);
+    const upstream: Upstream = {
+      requests: [],
+      respond: () => new Response(body, { headers: { 'Cache-Control': 'max-age=7200' } }),
+    };
+    const mf = await createMf(upstream);
+    try {
+      const key = makeSyncKey('prefilter');
+      await register(mf, key);
+      const url = 'http://93.184.216.34/prefilter.xml';
+      await subscribe(mf, key, 'f', url);
+      await pull(mf, key);
+
+      await runCron(mf);
+      const db = await pollDb(mf);
+      const firstRow = await db.prepare('SELECT next_poll_at, updated_at FROM polled_feeds WHERE feed_url = ?')
+        .bind(url).first<{ next_poll_at: number; updated_at: number }>();
+      expect(firstRow!.next_poll_at - firstRow!.updated_at).toBeGreaterThanOrEqual(7_190_000);
+      const firstSeq = (await db.prepare('SELECT seq FROM polled_items WHERE guid = ?').bind('one').first<{ seq: number }>())!.seq;
+
+      body = rss([{ guid: 'one' }, { guid: 'two' }]);
+      await clearFeedCache(mf, url);
+      await db.prepare('UPDATE polled_feeds SET next_poll_at = 0 WHERE feed_url = ?').bind(url).run();
+      await runCron(mf);
+
+      const secondSeq = (await db.prepare('SELECT seq FROM polled_items WHERE guid = ?').bind('one').first<{ seq: number }>())!.seq;
+      expect(secondSeq).toBe(firstSeq);
+      const page = await items(mf, key, firstSeq);
+      expect(page.items.map((i) => i.guid)).toEqual(['two']);
+
+      const noCovRes = await mf.dispatchFetch(`http://localhost/sync/items?after=${page.cursor}&covered=0`, {
+        headers: { 'X-Sync-Key': key },
+      });
+      expect(noCovRes.status).toBe(200);
+      const noCov = (await noCovRes.json()) as ItemsPage;
+      expect(noCov.items).toEqual([]);
+      expect(noCov.cursor).toBe(page.cursor);
+      expect(noCov).not.toHaveProperty('covered');
+
+      const bundleRes = await mf.dispatchFetch('http://localhost/sync/bundle?since=0&statsSince=0&itemsAfter=0', {
+        headers: { 'X-Sync-Key': key },
+      });
+      expect(bundleRes.status).toBe(200);
+      const bundle = (await bundleRes.json()) as {
+        feeds: unknown[];
+        items: ItemsPage;
+      };
+      expect(bundle.feeds).toHaveLength(1);
+      expect(bundle.items.items.map((i) => (i as { guid: string }).guid)).toEqual(['one', 'two']);
+      expect(bundle.items.covered?.map((c) => c.feed_id)).toEqual(['f']);
+    } finally {
+      await mf.dispose();
+    }
+  });
 });
 
 describe('poll maintenance', () => {

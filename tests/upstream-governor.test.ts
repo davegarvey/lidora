@@ -15,7 +15,7 @@ afterEach(() => {
 });
 
 describe('shared upstream origin policy', () => {
-  it('shares normalized origin spacing across routes through D1', async () => {
+  it('enforces normalized origin spacing per runtime without writing D1 on healthy requests', async () => {
     vi.useFakeTimers();
     vi.setSystemTime(100_000);
     const local = new LocalD1Database();
@@ -29,7 +29,6 @@ describe('shared upstream origin policy', () => {
     const first = await fetchOriginRequest(`${ORIGIN}/one`, {}, { db, route: 'article' });
     expect(first.status).toBe(200);
 
-    clearOriginGovernorForTests();
     const secondRequest = fetchOriginRequest(`${ORIGIN}:80/two`, {}, { db, route: 'image' });
     for (let i = 0; i < 50 && urls.length < 2; i += 1) await Promise.resolve();
     expect(urls).toEqual([`${ORIGIN}/one`]);
@@ -39,8 +38,7 @@ describe('shared upstream origin policy', () => {
     expect(second.status).toBe(200);
     expect(urls).toEqual([`${ORIGIN}/one`, `${ORIGIN}:80/two`]);
     const rows = await local.prepare('SELECT * FROM upstream_origin_policy').all() as { results: Record<string, unknown>[] };
-    expect(rows.results[0]).toMatchObject({ origin_key: await sha256Hex(ORIGIN) });
-    expect(JSON.stringify(rows.results)).not.toContain(ORIGIN);
+    expect(rows.results).toHaveLength(0);
   });
 
   it('coalesces concurrent identical GET requests across matching routes', async () => {
@@ -147,5 +145,26 @@ describe('shared upstream origin policy', () => {
     await runSyncCron(db, now + 8 * 24 * 60 * 60_000);
     rows = await local.prepare('SELECT * FROM upstream_origin_policy').all() as { results: Record<string, unknown>[] };
     expect(rows.results).toHaveLength(0);
+  });
+
+  it('resets challenge_count in D1 after cooldown expires and a 200 succeeds', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(1_000_000);
+    const local = new LocalD1Database();
+    const db = local as unknown as D1Database;
+    let status = 419;
+    vi.stubGlobal('fetch', (async () => new Response('resp', { status })) as typeof globalThis.fetch);
+
+    const first = await fetchOriginRequest(`${ORIGIN}/feed.xml`, {}, { db, route: 'feed' });
+    expect(first.status).toBe(419);
+    let rows = await local.prepare('SELECT * FROM upstream_origin_policy').all() as { results: Record<string, unknown>[] };
+    expect(rows.results[0].challenge_count).toBe(1);
+
+    vi.advanceTimersByTime(6 * 60 * 60_000 + 1);
+    status = 200;
+    const second = await fetchOriginRequest(`${ORIGIN}/feed.xml`, {}, { db, route: 'feed' });
+    expect(second.status).toBe(200);
+    rows = await local.prepare('SELECT * FROM upstream_origin_policy').all() as { results: Record<string, unknown>[] };
+    expect(rows.results[0].challenge_count).toBe(0);
   });
 });
