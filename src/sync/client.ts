@@ -51,6 +51,12 @@ export interface ItemsPage {
   covered?: CoveredFeed[];
 }
 
+export interface BundlePayload extends PullPayload {
+  stats: unknown[];
+  markers: unknown[];
+  items?: ItemsPage;
+}
+
 export const KEY_REJECTED_MESSAGE =
   'The server no longer recognises this sync key. Join from another device again, or stop syncing on this device.';
 
@@ -428,6 +434,36 @@ export async function pullItemsAfter(after: number): Promise<ItemsPage> {
     }
     if (!res.ok) throw requestFailed('Items pull', res);
     return (await res.json()) as ItemsPage;
+  }, (err) => err instanceof SyncClientError && err.status === 429);
+}
+
+export async function pullBundle(options: {
+  since: number;
+  statsSince: number;
+  itemsAfter: number;
+  includeCovered?: boolean;
+}): Promise<BundlePayload> {
+  const key = await getStoredSyncKey();
+  if (!key) throw new SyncClientError('No sync key stored', 401);
+  const params = new URLSearchParams({
+    since: String(options.since),
+    statsSince: String(options.statsSince),
+    itemsAfter: String(options.itemsAfter),
+  });
+  if (options.includeCovered === false) params.set('covered', '0');
+  return withRetry(async () => {
+    const res = await fetchWithTimeout(
+      `/sync/bundle?${params.toString()}`,
+      { method: 'GET', headers: { 'X-Sync-Key': key } },
+      PULL_TIMEOUT_MS,
+    );
+    if (res.status === 429) {
+      const ra = Number(res.headers.get('Retry-After') ?? '60');
+      await sleep(ra * 1000);
+      throw new SyncClientError('Bundle pull rate-limited', 429, ra);
+    }
+    if (!res.ok) throw requestFailed('Bundle pull', res);
+    return (await res.json()) as BundlePayload;
   }, (err) => err instanceof SyncClientError && err.status === 429);
 }
 

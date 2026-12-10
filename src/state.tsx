@@ -1160,7 +1160,6 @@ export const AppProvider: ParentComponent = (props) => {
         if (disposed) return;
       }
     }
-    if (readMigrationState() === 'idle') startScheduler();
     setOnRefresh(async () => { if (readMigrationState() === 'idle' && manualRefreshDepth === 0 && !isIdle()) await reloadBoth(); });
     setOnSync(async (force) => {
       if (readMigrationState() !== 'idle') return;
@@ -1189,6 +1188,7 @@ export const AppProvider: ParentComponent = (props) => {
       } catch (e) {
         console.error('Sync failed on startup:', e);
       }
+      if (!disposed && readMigrationState() === 'idle') startScheduler();
     }
     if (disposed) return;
     const params = new URLSearchParams(window.location.search);

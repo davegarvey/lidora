@@ -7,6 +7,7 @@ export const ORIGIN_MAX_WAITERS = 16;
 const ORIGIN_RETRY_FALLBACK_MS = 30 * 60_000;
 const CHALLENGE_RETRY_MS = [6, 12, 24].map((hours) => hours * 60 * 60_000);
 const STATE_RETENTION_MS = 7 * 24 * 60 * 60_000;
+const COOLDOWN_CHECK_TTL_MS = 60_000;
 const ALLOWED_METADATA_HEADERS = ['server', 'via', 'cf-ray', 'x-cache', 'content-type'];
 
 export type UpstreamRoute = 'feed' | 'article' | 'image' | 'discovery';
@@ -36,6 +37,7 @@ interface RuntimeOriginState {
   cooldownUntil: number;
   cooldownStatus: number;
   challengeCount: number;
+  cooldownCheckedAt: number;
   lastUsedAt: number;
 }
 
@@ -68,6 +70,7 @@ function stateFor(origin: string): RuntimeOriginState {
       cooldownUntil: 0,
       cooldownStatus: 429,
       challengeCount: 0,
+      cooldownCheckedAt: 0,
       lastUsedAt: now,
     };
     runtimeOrigins.set(origin, state);
@@ -87,16 +90,25 @@ function originHash(origin: string): Promise<string> {
 async function ensureSchema(db: D1Database): Promise<void> {
   let ready = schemaReady.get(db);
   if (!ready) {
-    ready = db.prepare(
-      `CREATE TABLE IF NOT EXISTS upstream_origin_policy (
-        origin_key TEXT PRIMARY KEY,
-        next_request_at INTEGER NOT NULL DEFAULT 0,
-        cooldown_until INTEGER NOT NULL DEFAULT 0,
-        cooldown_status INTEGER,
-        challenge_count INTEGER NOT NULL DEFAULT 0,
-        updated_at INTEGER NOT NULL
-      )`,
-    ).run().then(() => undefined);
+    ready = (async () => {
+      try {
+        const exists = await db
+          .prepare("SELECT 1 AS ok FROM sqlite_master WHERE type = 'table' AND name = 'upstream_origin_policy'")
+          .first<{ ok: number }>();
+        if (exists) return;
+      } catch {
+      }
+      await db.prepare(
+        `CREATE TABLE IF NOT EXISTS upstream_origin_policy (
+          origin_key TEXT PRIMARY KEY,
+          next_request_at INTEGER NOT NULL DEFAULT 0,
+          cooldown_until INTEGER NOT NULL DEFAULT 0,
+          cooldown_status INTEGER,
+          challenge_count INTEGER NOT NULL DEFAULT 0,
+          updated_at INTEGER NOT NULL
+        )`,
+      ).run();
+    })();
     schemaReady.set(db, ready);
   }
   try {
@@ -169,39 +181,6 @@ function acquireRuntimePermit(state: RuntimeOriginState, originKey: string, rout
   });
 }
 
-async function reserveD1Slot(
-  db: D1Database,
-  key: string,
-  now: number,
-): Promise<{ reservedAt: number; row: OriginRow } | { blocked: OriginRow }> {
-  await ensureSchema(db);
-  const result = await db.prepare(
-    `INSERT INTO upstream_origin_policy
-      (origin_key, next_request_at, cooldown_until, cooldown_status, challenge_count, updated_at)
-     VALUES (?, ?, 0, NULL, 0, ?)
-     ON CONFLICT(origin_key) DO UPDATE SET
-      next_request_at = MAX(upstream_origin_policy.next_request_at, ?) + ?,
-      updated_at = ?
-     WHERE upstream_origin_policy.cooldown_until <= ?
-       AND upstream_origin_policy.next_request_at <= ?
-     RETURNING next_request_at, cooldown_until, cooldown_status, challenge_count`,
-  ).bind(
-    key,
-    now + ORIGIN_MIN_INTERVAL_MS,
-    now,
-    now,
-    ORIGIN_MIN_INTERVAL_MS,
-    now,
-    now,
-    now + ORIGIN_MAX_QUEUE_WAIT_MS,
-  ).first<OriginRow>();
-
-  if (result) return { reservedAt: result.next_request_at - ORIGIN_MIN_INTERVAL_MS, row: result };
-  const row = await readD1State(db, key);
-  if (row) return { blocked: row };
-  throw new Error('Origin reservation returned no state');
-}
-
 async function waitForSlot(state: RuntimeOriginState, slotAt: number, route: UpstreamRoute, originKey: string): Promise<boolean> {
   const waitMs = slotAt - Date.now();
   if (waitMs > ORIGIN_MAX_QUEUE_WAIT_MS) {
@@ -221,8 +200,6 @@ async function reserveOrigin(origin: string, options: OriginPolicyOptions): Prom
 
   try {
     const now = Date.now();
-    let row: OriginRow | undefined;
-    let sharedSlot: number | undefined;
     if (state.cooldownUntil > now) {
       release();
       diagnostic('cooldown_blocked', {
@@ -235,15 +212,15 @@ async function reserveOrigin(origin: string, options: OriginPolicyOptions): Prom
       return { ok: false, response: localCooldownResponse(state.cooldownStatus, state.cooldownUntil, 'origin-cooldown') };
     }
 
-    if (options.db) {
+    if (options.db && now - state.cooldownCheckedAt >= COOLDOWN_CHECK_TTL_MS) {
+      state.cooldownCheckedAt = now;
       try {
-        const result = await reserveD1Slot(options.db, key, now);
-        if ('blocked' in result) {
-          row = result.blocked;
+        const row = await readD1State(options.db, key);
+        if (row) {
+          state.challengeCount = Math.max(state.challengeCount, row.challenge_count);
           if (row.cooldown_until > now) {
             state.cooldownUntil = Math.max(state.cooldownUntil, row.cooldown_until);
             state.cooldownStatus = row.cooldown_status ?? 429;
-            state.challengeCount = Math.max(state.challengeCount, row.challenge_count);
             release();
             diagnostic('cooldown_blocked', {
               route: options.route,
@@ -254,14 +231,7 @@ async function reserveOrigin(origin: string, options: OriginPolicyOptions): Prom
             });
             return { ok: false, response: localCooldownResponse(state.cooldownStatus, state.cooldownUntil, 'origin-cooldown') };
           }
-          const retryAt = Math.max(now + 1_000, row.next_request_at);
-          diagnostic('queue_rejected', { route: options.route, originHash: key, status: 429, reason: 'shared_queue_full', source: 'local-gate' });
-          release();
-          return { ok: false, response: localGateResponse(retryAt) };
         }
-        sharedSlot = result.reservedAt;
-        row = result.row;
-        state.challengeCount = Math.max(state.challengeCount, row.challenge_count);
       } catch {
         if (!loggedD1Fallback) {
           loggedD1Fallback = true;
@@ -270,8 +240,7 @@ async function reserveOrigin(origin: string, options: OriginPolicyOptions): Prom
       }
     }
 
-    const localSlot = Math.max(now, state.nextRequestAt);
-    const slotAt = Math.max(localSlot, sharedSlot ?? localSlot);
+    const slotAt = Math.max(now, state.nextRequestAt);
     if (!await waitForSlot(state, slotAt, options.route, key)) {
       release();
       return { ok: false, response: localGateResponse(slotAt) };
@@ -360,6 +329,7 @@ async function recordCooldown(
 
   if (retryAt >= state.cooldownUntil) state.cooldownStatus = cooldownStatus;
   state.cooldownUntil = Math.max(state.cooldownUntil, retryAt);
+  state.cooldownCheckedAt = now;
   retryAt = state.cooldownUntil;
   delayMs = Math.max(0, retryAt - now);
   diagnostic('cooldown_recorded', {
@@ -414,14 +384,15 @@ export async function fetchOriginRequest(
       }
     } else if ((response.status >= 200 && response.status < 300) || response.status === 304) {
       const state = stateFor(origin);
-      if (state.cooldownUntil <= Date.now()) {
+      const now = Date.now();
+      if (state.cooldownUntil <= now && state.challengeCount > 0) {
         state.challengeCount = 0;
         if (options.db) {
           try {
             const key = await originHash(origin);
             await options.db.prepare(
-              'UPDATE upstream_origin_policy SET challenge_count = 0, updated_at = ? WHERE origin_key = ? AND cooldown_until <= ?',
-            ).bind(Date.now(), key, Date.now()).run();
+              'UPDATE upstream_origin_policy SET challenge_count = 0, updated_at = ? WHERE origin_key = ? AND cooldown_until <= ? AND challenge_count > 0',
+            ).bind(now, key, now).run();
           } catch {
           }
         }

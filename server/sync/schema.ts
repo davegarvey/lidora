@@ -15,6 +15,19 @@ export function ensureSchemaOnce(db: D1Database): Promise<void> {
 }
 
 export async function ensureSchema(db: D1Database): Promise<void> {
+  try {
+    const status = await db
+      .prepare(
+        `SELECT
+          (SELECT COUNT(*) FROM sqlite_master WHERE (type = 'index' AND name IN ('idx_feeds_live_feed_url', 'agent_grants_account')) OR (type = 'table' AND name = 'oauthResource')) AS ready_count,
+          (SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'tokens') AS legacy_count`,
+      )
+      .first<{ ready_count: number; legacy_count: number }>();
+    if (status && status.ready_count === 3 && status.legacy_count === 0) return;
+  } catch {
+    // Non-SQLite D1 shims fall through to idempotent bootstrap.
+  }
+
   const statements = [
     `CREATE TABLE IF NOT EXISTS users (
       sync_key   TEXT PRIMARY KEY,

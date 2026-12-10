@@ -1,0 +1,1 @@
+ALTER TABLE polled_feeds ADD COLUMN unchanged_streak INTEGER NOT NULL DEFAULT 0;

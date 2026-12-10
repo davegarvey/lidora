@@ -7,13 +7,19 @@ This capability limits unnecessary upstream traffic across Lidora's refresh sche
 
 ### Requirement: Learn refresh cadence from newly observed items
 
-The browser refresh scheduler SHALL calculate a feed's learned cadence using only items first observed since the preceding successful observation and the elapsed time between those observations. It SHALL NOT shorten a feed's interval based only on the size of the current feed snapshot or the age of its newest item. Automatic cadence changes SHALL respect the configured minimum interval.
+The browser refresh scheduler SHALL calculate learned cadence using only newly observed items and elapsed time, never snapshot size or item age alone. Refreshes after the learned interval that observe zero new items (including `304`) MAY lengthen the interval up to `24h`, returning toward `60m` when new items arrive.
 
 #### Scenario: Large unchanged snapshot does not accelerate polling
 
 - **WHEN** a feed returns many items that are already stored
 - **THEN** the scheduler SHALL treat the refresh as having observed no new items
 - **AND** the learned interval SHALL NOT be shortened because of the snapshot size
+
+#### Scenario: Quiet feed backs off gradually
+
+- **WHEN** a previously fetched feed returns `304` or zero new items after its learned interval has elapsed
+- **THEN** its learned interval SHALL lengthen up to the configured maximum interval (`24h`)
+- **AND** when a later refresh observes new items, the interval SHALL return toward the default (`60m`) or shorten if high-volume
 
 #### Scenario: New entries are measured across observations
 
@@ -42,7 +48,7 @@ Every upstream HTTP request initiated by Lidora through feed, article, image, di
 
 #### Scenario: Shared origin budget, coalescing and queue bound
 - **WHEN** upstream requests compete for slots
-- **THEN** the policy SHALL enforce a configured minimum spacing between request starts across the Worker deployment and a bounded in-flight request limit within each runtime
+- **THEN** the policy SHALL enforce a configured minimum spacing between request starts and a bounded in-flight request limit within each runtime isolate, and share `419`/`429` cooldowns across isolates when D1 is available
 - **AND** Concurrent requests for the same complete URL SHALL be coalesced where their request semantics match
 - **AND** If a request cannot obtain a slot within the configured queue bound, Lidora SHALL return a local `429` response with `Retry-After` and SHALL not contact the upstream origin.
 

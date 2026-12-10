@@ -130,11 +130,18 @@ function jsonError(message: string, fieldName?: string, fieldValue?: unknown, st
   });
 }
 
+export interface SyncLimiters {
+  read?: RateLimit;
+  write?: RateLimit;
+  items?: RateLimit;
+}
+
 export interface SyncRoutesOptions {
   oauth?: OAuthAuthenticator;
   nowSeconds?: () => number;
   /** Poll database; server-side feed polling and /sync/items are enabled only when present. */
   pollDb?: D1Database;
+  limiters?: SyncLimiters;
 }
 
 async function coveredFeeds(
@@ -163,10 +170,62 @@ function parseCursor(raw: string | undefined): number | null {
   return Math.floor(n);
 }
 
+function parseSince(raw: string | undefined): number | null {
+  if (raw === undefined || raw === '' || raw === 'null') return 0;
+  const n = Number(raw);
+  if (!Number.isFinite(n) || n < 0) return null;
+  return Math.floor(n);
+}
+
+interface ItemsPageResponse {
+  items: Array<Record<string, unknown>>;
+  cursor: number;
+  more: boolean;
+  covered?: Array<{ feed_id: string; polled_at: number; next_poll_at: number }>;
+}
+
+async function fetchItemsPageFromFeedIds(
+  pollDb: D1Database,
+  feedIdByUrl: Map<string, string>,
+  after: number,
+  includeCovered: boolean,
+  nowMs: number,
+  maxSeqPromise?: Promise<number>,
+): Promise<ItemsPageResponse> {
+  const maxSeq = maxSeqPromise
+    ? await maxSeqPromise
+    : ((await pollDb.prepare('SELECT COALESCE(MAX(seq), 0) AS max_seq FROM polled_items').first<{ max_seq: number }>())?.max_seq ?? 0);
+  if (feedIdByUrl.size === 0) {
+    return { items: [], cursor: maxSeq, more: false, ...(includeCovered ? { covered: [] } : {}) };
+  }
+  const from = after > maxSeq ? 0 : after;
+  if (from >= maxSeq) {
+    const covered = includeCovered ? await coveredFeeds(pollDb, feedIdByUrl, nowMs) : undefined;
+    return { items: [], cursor: maxSeq, more: false, ...(covered !== undefined ? { covered } : {}) };
+  }
+  const res = await pollDb
+    .prepare(
+      `SELECT seq, feed_url, guid, title, link, author, published_at, excerpt, html, thumbnail, first_seen_at
+       FROM polled_items
+       WHERE feed_url IN (SELECT value FROM json_each(?)) AND seq > ? AND seq <= ?
+       ORDER BY seq ASC
+       LIMIT ?`,
+    )
+    .bind(JSON.stringify([...feedIdByUrl.keys()]), from, maxSeq, ITEMS_PAGE_SIZE)
+    .all<{ seq: number; feed_url: string } & Record<string, unknown>>();
+  const items = res.results.map(({ feed_url: feedUrl, ...item }) => ({ ...item, feed_id: feedIdByUrl.get(feedUrl) }));
+  const more = items.length === ITEMS_PAGE_SIZE;
+  const cursor = more ? Number(items[items.length - 1].seq) : maxSeq;
+  if (more) return { items, cursor, more };
+  const covered = includeCovered ? await coveredFeeds(pollDb, feedIdByUrl, nowMs) : undefined;
+  return { items, cursor, more, ...(covered !== undefined ? { covered } : {}) };
+}
+
 export function createSyncRoutes(db: D1Database, opts: SyncRoutesOptions = {}): Hono<SyncKeyEnv> {
   const app = new Hono<SyncKeyEnv>();
   const now = opts.nowSeconds ?? (() => Math.floor(Date.now() / 1000));
   const pollDb = opts.pollDb;
+  const limiters = opts.limiters;
 
   // Reject CORS preflight on all sync routes.
   app.options('*', (c) => c.text('Forbidden', 403));
@@ -178,7 +237,7 @@ export function createSyncRoutes(db: D1Database, opts: SyncRoutesOptions = {}): 
   });
 
   // Capabilities — public, no auth.
-  app.get('/sync/capabilities', (c) => c.json({ sync: true, stats: true, items: pollDb !== undefined }));
+  app.get('/sync/capabilities', (c) => c.json({ sync: true, stats: true, items: pollDb !== undefined, bundle: true }));
 
   // POST /sync/register — explicit user creation.
   app.post('/sync/register', async (c) => {
@@ -252,6 +311,7 @@ export function createSyncRoutes(db: D1Database, opts: SyncRoutesOptions = {}): 
   app.use('/sync/otp', masterAuth);
   app.use('/sync/push', auth, writeScope);
   app.use('/sync/pull', auth, readScope);
+  app.use('/sync/bundle', auth, readScope);
   app.use('/sync/stats/push', masterAuth);
   app.use('/sync/stats/pull', auth, readScope);
   if (pollDb) app.use('/sync/items', auth, readScope);
@@ -516,6 +576,7 @@ export function createSyncRoutes(db: D1Database, opts: SyncRoutesOptions = {}): 
       RATE_LIMITS.push.windowSeconds,
       RATE_LIMITS.push.limit,
       now(),
+      limiters?.write,
     );
     if (!rl.ok) {
       return rateLimitResponse(bucket, syncKey, rl.retryAfter, 429);
@@ -551,19 +612,15 @@ export function createSyncRoutes(db: D1Database, opts: SyncRoutesOptions = {}): 
       RATE_LIMITS.pull.windowSeconds,
       RATE_LIMITS.pull.limit,
       now(),
+      limiters?.read,
     );
     if (!rl.ok) {
       return rateLimitResponse(bucket, syncKey, rl.retryAfter, 429);
     }
 
-    const sinceRaw = c.req.query('since');
-    let since = 0;
-    if (sinceRaw !== undefined && sinceRaw !== '' && sinceRaw !== 'null') {
-      const n = Number(sinceRaw);
-      if (!Number.isFinite(n) || n < 0) {
-        return jsonError('Invalid `since` query parameter', 'since');
-      }
-      since = Math.floor(n);
+    const since = parseSince(c.req.query('since'));
+    if (since === null) {
+      return jsonError('Invalid `since` query parameter', 'since');
     }
 
     const nowSeconds = now();
@@ -572,15 +629,15 @@ export function createSyncRoutes(db: D1Database, opts: SyncRoutesOptions = {}): 
       .bind(nowSeconds, syncKey, nowSeconds - ACTIVITY_WRITE_INTERVAL_SECONDS)
       .run();
 
-    const [feedsRes, flagsRes, serverTime] = await Promise.all([
-      db
-        .prepare('SELECT * FROM feeds WHERE sync_key = ? AND row_at >= ? ORDER BY row_at ASC')
-        .bind(syncKey, since)
-        .all(),
-      db
-        .prepare('SELECT item_id, feed_id, read, read_at, starred, starred_at, row_at FROM flags WHERE sync_key = ? AND row_at >= ? ORDER BY row_at ASC')
-        .bind(syncKey, since)
-        .all(),
+    const [[feedsRes, flagsRes], serverTime] = await Promise.all([
+      db.batch([
+        db
+          .prepare('SELECT * FROM feeds WHERE sync_key = ? AND row_at >= ? ORDER BY row_at ASC')
+          .bind(syncKey, since),
+        db
+          .prepare('SELECT item_id, feed_id, read, read_at, starred, starred_at, row_at FROM flags WHERE sync_key = ? AND row_at >= ? ORDER BY row_at ASC')
+          .bind(syncKey, since),
+      ]),
       currentMonotonicTime(db),
     ]);
 
@@ -595,6 +652,7 @@ export function createSyncRoutes(db: D1Database, opts: SyncRoutesOptions = {}): 
       RATE_LIMITS.statsPush.windowSeconds,
       RATE_LIMITS.statsPush.limit,
       now(),
+      limiters?.write,
     );
     if (!rl.ok) return rateLimitResponse(`stats-push:${syncKey}`, syncKey, rl.retryAfter);
 
@@ -670,15 +728,15 @@ export function createSyncRoutes(db: D1Database, opts: SyncRoutesOptions = {}): 
     }
     await db.batch(stmts);
 
-    const authoritative: unknown[] = [];
-    for (const feedId of feedIds) {
-      const row = await db
-        .prepare('SELECT feed_id, total_seen, read_once, feed_url, title, row_at FROM feed_stats WHERE sync_key = ? AND feed_id = ?')
-        .bind(syncKey, feedId)
-        .first();
-      if (row) authoritative.push(row);
-    }
-    return c.json({ acknowledged: markers.map((marker) => marker.itemId), stats: authoritative });
+    const authoritativeRes = feedIds.size > 0
+      ? await db
+        .prepare(
+          'SELECT feed_id, total_seen, read_once, feed_url, title, row_at FROM feed_stats WHERE sync_key = ? AND feed_id IN (SELECT value FROM json_each(?))',
+        )
+        .bind(syncKey, JSON.stringify([...feedIds]))
+        .all()
+      : { results: [] };
+    return c.json({ acknowledged: markers.map((marker) => marker.itemId), stats: authoritativeRes.results });
   });
 
   app.get('/sync/stats/pull', async (c) => {
@@ -692,25 +750,21 @@ export function createSyncRoutes(db: D1Database, opts: SyncRoutesOptions = {}): 
       RATE_LIMITS.statsPull.windowSeconds,
       RATE_LIMITS.statsPull.limit,
       now(),
+      limiters?.read,
     );
     if (!rl.ok) return rateLimitResponse(bucket, syncKey, rl.retryAfter);
 
-    const sinceRaw = c.req.query('since');
-    let since = 0;
-    if (sinceRaw !== undefined && sinceRaw !== '' && sinceRaw !== 'null') {
-      const n = Number(sinceRaw);
-      if (!Number.isFinite(n) || n < 0) return jsonError('Invalid `since` query parameter', 'since');
-      since = Math.floor(n);
-    }
-    const [statsRes, markersRes, serverTime] = await Promise.all([
-      db
-        .prepare('SELECT feed_id, total_seen, read_once, feed_url, title, row_at FROM feed_stats WHERE sync_key = ? AND row_at >= ? ORDER BY row_at ASC')
-        .bind(syncKey, since)
-        .all(),
-      db
-        .prepare('SELECT item_id, feed_id, row_at FROM flags WHERE sync_key = ? AND ever_read = 1 AND row_at >= ? ORDER BY row_at ASC')
-        .bind(syncKey, since)
-        .all(),
+    const since = parseSince(c.req.query('since'));
+    if (since === null) return jsonError('Invalid `since` query parameter', 'since');
+    const [[statsRes, markersRes], serverTime] = await Promise.all([
+      db.batch([
+        db
+          .prepare('SELECT feed_id, total_seen, read_once, feed_url, title, row_at FROM feed_stats WHERE sync_key = ? AND row_at >= ? ORDER BY row_at ASC')
+          .bind(syncKey, since),
+        db
+          .prepare('SELECT item_id, feed_id, row_at FROM flags WHERE sync_key = ? AND ever_read = 1 AND row_at >= ? ORDER BY row_at ASC')
+          .bind(syncKey, since),
+      ]),
       currentMonotonicTime(db),
     ]);
     return c.json({ serverTime, stats: statsRes.results, markers: markersRes.results });
@@ -731,49 +785,126 @@ export function createSyncRoutes(db: D1Database, opts: SyncRoutesOptions = {}): 
       RATE_LIMITS.itemsPull.windowSeconds,
       RATE_LIMITS.itemsPull.limit,
       now(),
+      limiters?.items,
     );
     if (!rl.ok) return rateLimitResponse(bucket, syncKey, rl.retryAfter);
 
     const after = parseCursor(c.req.query('after'));
     if (after === null) return jsonError('Invalid `after` query parameter', 'after');
+    const includeCovered = c.req.query('covered') !== '0';
 
-    const [feedsRes, maxRow] = await Promise.all([
-      db
-        .prepare(
-          `SELECT feed_id, feed_url FROM feeds
-           WHERE sync_key = ? AND deleted = 0 AND feed_url IS NOT NULL AND feed_url != ''
-           ORDER BY feed_id LIMIT ?`,
-        )
-        .bind(syncKey, MAX_POLLED_FEEDS_PER_ACCOUNT)
-        .all<{ feed_id: string; feed_url: string }>(),
-      pollDb
-        .prepare('SELECT COALESCE(MAX(seq), 0) AS max_seq FROM polled_items')
-        .first<{ max_seq: number }>(),
-    ]);
-    const maxSeq = maxRow?.max_seq ?? 0;
+    const maxSeqPromise = pollDb
+      .prepare('SELECT COALESCE(MAX(seq), 0) AS max_seq FROM polled_items')
+      .first<{ max_seq: number }>()
+      .then((row) => row?.max_seq ?? 0);
+    const feedsRes = await db
+      .prepare(
+        `SELECT feed_id, feed_url FROM feeds
+         WHERE sync_key = ? AND deleted = 0 AND feed_url IS NOT NULL AND feed_url != ''
+         ORDER BY feed_id LIMIT ?`,
+      )
+      .bind(syncKey, MAX_POLLED_FEEDS_PER_ACCOUNT)
+      .all<{ feed_id: string; feed_url: string }>();
+
     const feedIdByUrl = new Map<string, string>();
     for (const row of feedsRes.results) {
       if (!feedIdByUrl.has(row.feed_url)) feedIdByUrl.set(row.feed_url, row.feed_id);
     }
-    if (feedIdByUrl.size === 0) return c.json({ items: [], cursor: maxSeq, more: false, covered: [] });
+    return c.json(await fetchItemsPageFromFeedIds(pollDb, feedIdByUrl, after, includeCovered, now() * 1000, maxSeqPromise));
+  });
 
-    const from = after > maxSeq ? 0 : after;
-    const res = await pollDb
-      .prepare(
-        `SELECT seq, feed_url, guid, title, link, author, published_at, excerpt, html, thumbnail, first_seen_at
-         FROM polled_items
-         WHERE feed_url IN (SELECT value FROM json_each(?)) AND seq > ? AND seq <= ?
-         ORDER BY seq ASC
-         LIMIT ?`,
-      )
-      .bind(JSON.stringify([...feedIdByUrl.keys()]), from, maxSeq, ITEMS_PAGE_SIZE)
-      .all<{ seq: number; feed_url: string } & Record<string, unknown>>();
-    const items = res.results.map(({ feed_url: feedUrl, ...item }) => ({ ...item, feed_id: feedIdByUrl.get(feedUrl) }));
-    const more = items.length === ITEMS_PAGE_SIZE;
-    const cursor = more ? items[items.length - 1].seq : maxSeq;
-    if (more) return c.json({ items, cursor, more });
-    const covered = await coveredFeeds(pollDb, feedIdByUrl, now() * 1000);
-    return c.json({ items, cursor, more, covered });
+  app.get('/sync/bundle', async (c) => {
+    c.header('Cache-Control', 'no-store');
+    const ctx = getSyncKeyContext(c);
+    const { syncKey } = ctx;
+    const bucket = rateLimitKey(ctx, 'pull');
+    const rl = await checkRateLimit(
+      db,
+      bucket,
+      RATE_LIMITS.pull.windowSeconds,
+      RATE_LIMITS.pull.limit,
+      now(),
+      limiters?.read,
+    );
+    if (!rl.ok) return rateLimitResponse(bucket, syncKey, rl.retryAfter, 429);
+
+    const since = parseSince(c.req.query('since'));
+    if (since === null) return jsonError('Invalid `since` query parameter', 'since');
+    const statsSince = parseSince(c.req.query('statsSince'));
+    if (statsSince === null) return jsonError('Invalid `statsSince` query parameter', 'statsSince');
+    const itemsAfter = parseCursor(c.req.query('itemsAfter'));
+    if (itemsAfter === null) return jsonError('Invalid `itemsAfter` query parameter', 'itemsAfter');
+    const includeCovered = c.req.query('covered') !== '0';
+
+    const nowSeconds = now();
+    await db
+      .prepare('UPDATE users SET last_active_at = ? WHERE sync_key = ? AND (last_active_at IS NULL OR last_active_at <= ?)')
+      .bind(nowSeconds, syncKey, nowSeconds - ACTIVITY_WRITE_INTERVAL_SECONDS)
+      .run();
+
+    const maxSeqPromise = pollDb
+      ? pollDb
+        .prepare('SELECT COALESCE(MAX(seq), 0) AS max_seq FROM polled_items')
+        .first<{ max_seq: number }>()
+        .then((row) => row?.max_seq ?? 0)
+      : undefined;
+
+    const batchStmts: D1PreparedStatement[] = [
+      db
+        .prepare('SELECT * FROM feeds WHERE sync_key = ? AND row_at >= ? ORDER BY row_at ASC')
+        .bind(syncKey, since),
+      db
+        .prepare('SELECT item_id, feed_id, read, read_at, starred, starred_at, row_at FROM flags WHERE sync_key = ? AND row_at >= ? ORDER BY row_at ASC')
+        .bind(syncKey, since),
+      db
+        .prepare('SELECT feed_id, total_seen, read_once, feed_url, title, row_at FROM feed_stats WHERE sync_key = ? AND row_at >= ? ORDER BY row_at ASC')
+        .bind(syncKey, statsSince),
+      db
+        .prepare('SELECT item_id, feed_id, row_at FROM flags WHERE sync_key = ? AND ever_read = 1 AND row_at >= ? ORDER BY row_at ASC')
+        .bind(syncKey, statsSince),
+    ];
+    if (pollDb && since > 0) {
+      batchStmts.push(
+        db
+          .prepare(
+            `SELECT feed_id, feed_url FROM feeds
+             WHERE sync_key = ? AND deleted = 0 AND feed_url IS NOT NULL AND feed_url != ''
+             ORDER BY feed_id LIMIT ?`,
+          )
+          .bind(syncKey, MAX_POLLED_FEEDS_PER_ACCOUNT),
+      );
+    }
+
+    const [batchResults, serverTime] = await Promise.all([
+      db.batch(batchStmts),
+      currentMonotonicTime(db),
+    ]);
+    const [feedsRes, flagsRes, statsRes, markersRes, liveFeedsRes] = batchResults;
+
+    let items: ItemsPageResponse | undefined;
+    if (pollDb) {
+      const liveRows = (since === 0
+        ? (feedsRes.results as Array<{ feed_id: string; feed_url: string | null; deleted: number }>)
+          .filter((row) => row.deleted === 0 && typeof row.feed_url === 'string' && row.feed_url.length > 0)
+          .sort((a, b) => a.feed_id.localeCompare(b.feed_id))
+          .slice(0, MAX_POLLED_FEEDS_PER_ACCOUNT)
+          .map((row) => ({ feed_id: row.feed_id, feed_url: row.feed_url as string }))
+        : (liveFeedsRes.results as Array<{ feed_id: string; feed_url: string }>));
+      const feedIdByUrl = new Map<string, string>();
+      for (const row of liveRows) {
+        if (!feedIdByUrl.has(row.feed_url)) feedIdByUrl.set(row.feed_url, row.feed_id);
+      }
+      items = await fetchItemsPageFromFeedIds(pollDb, feedIdByUrl, itemsAfter, includeCovered, nowSeconds * 1000, maxSeqPromise);
+    }
+
+    return c.json({
+      serverTime,
+      feeds: feedsRes.results,
+      flags: flagsRes.results,
+      stats: statsRes.results,
+      markers: markersRes.results,
+      ...(items !== undefined ? { items } : {}),
+    });
   });
 
   return app;

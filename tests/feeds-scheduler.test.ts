@@ -344,6 +344,30 @@ describe('refreshFeed', () => {
 
     await refreshFeed((await getFeed(id))!);
 
+    expect((await getFeed(id))!.learnedIntervalMs).toBe(90 * 60_000);
+  });
+
+  it('backs off quiet feeds on 304 and snaps back when new items arrive', async () => {
+    const { refreshFeed } = await import('../src/feeds/scheduler');
+    const id = 'quiet-backoff';
+    await upsertFeed({
+      id,
+      url: 'https://x.example/quiet.xml',
+      title: 'X',
+      learnedIntervalMs: 60 * 60_000,
+      lastFetched: Date.now() - 2 * 60 * 60_000,
+      etag: '"v1"',
+    });
+    stubFetch(304, '');
+    await refreshFeed((await getFeed(id))!);
+    expect((await getFeed(id))!.learnedIntervalMs).toBe(90 * 60_000);
+
+    await upsertFeed({
+      ...(await getFeed(id))!,
+      lastFetched: Date.now() - 24 * 60 * 60_000,
+    });
+    stubFetch(200, rssWithItems(['fresh-1']));
+    await refreshFeed((await getFeed(id))!);
     expect((await getFeed(id))!.learnedIntervalMs).toBe(60 * 60_000);
   });
 

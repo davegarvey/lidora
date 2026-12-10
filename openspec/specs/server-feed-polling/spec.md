@@ -56,11 +56,11 @@ The poll database SHALL hold a registry of feed URLs to poll. When `/sync/push` 
 
 ### Requirement: Bounded, scheduled polling through the shared fetch path
 
-Each run SHALL fetch at most `FEED_POLL_BATCH` URLs (default 50), in order of their next due time. Before fetching, the run SHALL lease the selected URLs by making them due again after 30 minutes. The run SHALL group URLs by host, fetch each host's URLs one at a time and run at most four hosts concurrently. Fetches SHALL use the same target validation, cache, cooldowns and origin governor as `/feed`, with the ETag and Last-Modified from the previous poll.
+Each run SHALL fetch at most `FEED_POLL_BATCH` URLs (default 50) by due time, leasing them for 30 minutes, grouped by host (one host at a time, 4 concurrent). Fetches SHALL use `/feed` validation, cache, cooldowns, and validators. New-item polls SHALL reset `unchanged_streak` (30m); consecutive unchanged polls SHALL back off exponentially up to 12 hours (`30m`–`12h`), honoring upstream freshness hints and retry delays.
 
 #### Scenario: Polling outcome determines the next attempt
 - **WHEN** a leased feed is fetched or target validation fails
-- **THEN** after a successful poll the URL SHALL be due again in 30 minutes
+- **THEN** after a poll that inserts new items the URL SHALL be due again in 30 minutes (or longer when upstream freshness hints or retry delays require it)
 - **AND** After an upstream failure it SHALL be due after the larger of the response's `Retry-After` and an exponential backoff starting at 30 minutes, capped at 24 hours
 - **AND** When the failure was produced locally by the request governor, an origin cooldown or a recorded URL cooldown, the URL SHALL be due at the indicated retry time (at least one minute later) and its failure count SHALL NOT increase
 - **AND** A URL that fails target validation SHALL be due again in 24 hours.
@@ -68,7 +68,7 @@ Each run SHALL fetch at most `FEED_POLL_BATCH` URLs (default 50), in order of th
 #### Scenario: Unchanged feed
 - **WHEN** a poll receives `304`
 - **THEN** no items SHALL be written
-- **AND** the URL SHALL be due again in 30 minutes
+- **AND** the URL's unchanged streak SHALL increment and its next poll SHALL follow the adaptive backoff schedule (30 minutes up to 12 hours), honoring any larger upstream freshness hint or retry delay
 
 #### Scenario: Rate-limited feed
 - **WHEN** a poll receives `429` with `Retry-After: 7200` from the upstream
@@ -217,16 +217,17 @@ When polling is enabled and an account is deleted through `DELETE /sync/account`
 - **THEN** account deletion SHALL NOT touch any poll database
 
 ### Requirement: Unchanged feed bodies are not reparsed
-After storing the items from a `200` poll response, the poller SHALL record a SHA-256 hash of the response body for that URL. When a later `200` response body has the same hash, the poller SHALL NOT parse it or write items, SHALL record the response's validators, and SHALL count the poll as unchanged. A body that fails to parse SHALL NOT replace the recorded hash.
+After storing the items from a `200` poll response, the poller SHALL record a SHA-256 hash of the response body for that URL. When a later `200` response body has the same hash, the poller SHALL NOT parse it or write items, SHALL record the response's validators, and SHALL count the poll as unchanged. A body that fails to parse SHALL NOT replace the recorded hash. When a changed body parses, the poller SHALL insert only GUIDs not already stored for that URL.
 
 #### Scenario: Feed without validators is unchanged
 - **WHEN** a feed without `ETag` or `Last-Modified` returns the same body as its previous successful poll
 - **THEN** the poll SHALL NOT parse the body or write items
-- **AND** the URL SHALL be due again in 30 minutes
+- **AND** the URL's unchanged streak SHALL increment and its next poll SHALL follow the adaptive backoff schedule
 
 #### Scenario: Feed body changes
 - **WHEN** a feed returns a body whose hash differs from the recorded hash
-- **THEN** the poll SHALL parse the body, store new items and record the new hash
+- **THEN** the poll SHALL parse the body, store only new GUIDs, and record the new hash
+- **AND** if one or more new items were inserted, the unchanged streak SHALL reset so the next poll is scheduled in 30 minutes (or any larger freshness hint)
 
 ### Requirement: Migrate confirmed permanent feed redirects
 
@@ -256,12 +257,16 @@ When a poll receives HTTP 410 from the upstream feed, it SHALL record the status
 
 ### Requirement: Browsers defer automatic refreshes to server polling
 
-The client SHALL record the `covered` list from the latest successful items pull, without persisting it across page loads, and treat a feed as covered while that list is less than 45 minutes old. Automatic refreshes SHALL NOT fetch a covered feed that has been fetched before. Manual refreshes and first fetches of new feeds SHALL fetch regardless of coverage.
+The client SHALL record `covered` from the latest items pull in memory for 45 minutes. Synced clients SHALL complete startup sync before starting automatic refreshes so coverage suppresses redundant `/feed` fetches on boot. Automatic refreshes SHALL skip covered previously fetched feeds; manual and first fetches SHALL always run.
 
 #### Scenario: Covered feed becomes due
 - **WHEN** a previously fetched feed reaches its automatic refresh time
 - **AND** the latest items pull, received 10 minutes ago, lists it as covered
 - **THEN** the scheduler SHALL NOT request `/feed` for it
+
+#### Scenario: Startup sync runs before automatic feed refresh
+- **WHEN** a synced browser boots with a stored sync key
+- **THEN** it SHALL complete startup sync before the automatic refresh scheduler evaluates previously fetched feeds
 
 #### Scenario: Coverage lapses
 - **WHEN** no items pull has succeeded for more than 45 minutes
@@ -302,3 +307,12 @@ While the page is visible and the user is not idle, each scheduler tick SHALL ru
 #### Scenario: Local-only device
 - **WHEN** no sync key is stored
 - **THEN** scheduler ticks SHALL NOT request any `/sync/` route
+
+### Requirement: Combined sync bundle pull
+
+When `/sync/capabilities` advertises `bundle: true`, regular client sync pulls MAY use `GET /sync/bundle` to retrieve feeds, flags, statistics, read markers, and the first page of polled items in a single authenticated request instead of issuing separate requests to `/sync/pull`, `/sync/items`, and `/sync/stats/pull`. If the returned items page has `more: true`, the client SHALL continue paginating via `/sync/items`.
+
+#### Scenario: Regular pull uses combined bundle
+- **WHEN** a synced client runs a regular pull against a server reporting `bundle: true`
+- **THEN** it SHALL fetch feeds, flags, stats, and the initial items page from `GET /sync/bundle` in one request
+- **AND** it SHALL apply the same sync, item, coverage, and statistics updates as separate pulls

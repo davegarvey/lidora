@@ -8,6 +8,7 @@ import type { Feed, FeedRefreshError } from '../db/types';
 import {
   DEFAULT_LEARNED_INTERVAL_MS,
   MIN_LEARNED_INTERVAL_MS,
+  MAX_LEARNED_INTERVAL_MS,
   ERROR_RETRY_FLOOR_MS,
   ERROR_RETRY_MAX_MS,
 } from '../db/types';
@@ -289,8 +290,14 @@ async function refreshFeedOnce(feed: Feed): Promise<void> {
     }
     if (result.kind === 'not-modified') {
       const now = Date.now();
+      const learnedIntervalMs = adaptInterval(
+        workingFeed,
+        0,
+        workingFeed.lastFetched == null ? 0 : now - workingFeed.lastFetched,
+      );
       await updateFeed(workingFeed.id, {
         lastFetched: now,
+        learnedIntervalMs,
         ...sourceFields(result, now),
         lastError: null,
         refreshError: null,
@@ -312,17 +319,21 @@ async function refreshFeedOnce(feed: Feed): Promise<void> {
     const lastItemPublishedAt = items.length
       ? Math.max(...items.map((i) => i.publishedAt))
       : workingFeed.lastItemPublishedAt ?? null;
-    const learnedIntervalMs =
-      workingFeed.learnedIntervalMs > DEFAULT_LEARNED_INTERVAL_MS
-        ? DEFAULT_LEARNED_INTERVAL_MS
-        : adaptInterval(workingFeed, newItemIds.length, Date.now() - (workingFeed.lastFetched ?? Date.now()));
+    const now = Date.now();
+    const learnedIntervalMs = workingFeed.lastFetched == null && workingFeed.refreshError && workingFeed.learnedIntervalMs > DEFAULT_LEARNED_INTERVAL_MS
+      ? DEFAULT_LEARNED_INTERVAL_MS
+      : adaptInterval(
+        workingFeed,
+        newItemIds.length,
+        workingFeed.lastFetched == null ? 0 : now - workingFeed.lastFetched,
+      );
     const updatedFeed: Feed = {
       ...workingFeed,
       title: workingFeed.title || parsed.title,
       htmlUrl: workingFeed.htmlUrl ?? parsed.htmlUrl,
-      htmlUrlAt: workingFeed.htmlUrlAt ?? (workingFeed.htmlUrl == null && parsed.htmlUrl ? Date.now() : undefined),
-      lastFetched: Date.now(),
-      ...sourceFields(result, Date.now()),
+      htmlUrlAt: workingFeed.htmlUrlAt ?? (workingFeed.htmlUrl == null && parsed.htmlUrl ? now : undefined),
+      lastFetched: now,
+      ...sourceFields(result, now),
       etag: result.etag ?? null,
       lastModified: result.lastModified ?? null,
       lastItemPublishedAt,
@@ -354,10 +365,16 @@ async function refreshFeedOnce(feed: Feed): Promise<void> {
 
 function adaptInterval(feed: Feed, newItemCount: number, elapsedMs: number): number {
   const day = 24 * 60 * 60 * 1000;
-  if (feed.lastFetched == null || newItemCount === 0) return feed.learnedIntervalMs;
+  if (feed.lastFetched == null) return feed.learnedIntervalMs;
+  if (newItemCount === 0) {
+    if (elapsedMs >= feed.learnedIntervalMs) {
+      return Math.min(MAX_LEARNED_INTERVAL_MS, Math.round(feed.learnedIntervalMs * 1.5));
+    }
+    return feed.learnedIntervalMs;
+  }
   const itemsPerDay = newItemCount / Math.max(1 / 24, elapsedMs / day);
   if (itemsPerDay > 10) {
     return Math.max(MIN_LEARNED_INTERVAL_MS, Math.floor(feed.learnedIntervalMs / 2));
   }
-  return feed.learnedIntervalMs;
+  return Math.min(feed.learnedIntervalMs, DEFAULT_LEARNED_INTERVAL_MS);
 }

@@ -25,9 +25,18 @@ export async function checkRateLimit(
   windowSeconds: number,
   limit: number,
   nowSeconds: number = Math.floor(Date.now() / 1000),
+  binding?: RateLimit,
 ): Promise<RateLimitResult> {
   const windowStart = Math.floor(nowSeconds / windowSeconds) * windowSeconds;
   const windowEnd = windowStart + windowSeconds;
+  if (binding) {
+    try {
+      const outcome = await binding.limit({ key: scope });
+      if (outcome.success) return { ok: true, retryAfter: 0 };
+      return { ok: false, retryAfter: Math.max(1, windowEnd - nowSeconds) };
+    } catch {
+    }
+  }
 
   const current = await db
     .prepare('SELECT count FROM rate_limits WHERE scope = ? AND window_start = ?')
