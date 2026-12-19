@@ -4,7 +4,7 @@
  * fields (modifiedAt, urlAt) — only user-initiated mutations may.
  */
 
-import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 
 import 'fake-indexeddb/auto';
 import { getDb } from '../src/db/open';
@@ -532,6 +532,205 @@ describe('refreshFeed', () => {
     expect(feed.learnedIntervalMs).toBe(3_600_000);
   });
 
+});
+
+describe('refresh prioritisation', () => {
+  const ids = ['priority-a', 'priority-b', 'priority-c', 'priority-d', 'priority-e', 'priority-f', 'priority-g', 'priority-h'];
+
+  async function seed(tags: Record<string, string[]> = {}): Promise<void> {
+    for (const id of ids) {
+      await upsertFeed({
+        id,
+        url: `https://${id}.example/feed.xml`,
+        title: id,
+        tags: tags[id],
+        learnedIntervalMs: 3_600_000,
+        lastFetched: null,
+      });
+    }
+  }
+
+  function requestedId(call: string): string | undefined {
+    return ids.find((id) => call.includes(`${id}.example`));
+  }
+
+  function deferFetches() {
+    const calls: string[] = [];
+    const releases: Array<() => void> = [];
+    let open = true;
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      calls.push(decodeURIComponent(String(input)));
+      if (open) await new Promise<void>((resolve) => { releases.push(resolve); });
+      return new Response(null, { status: 304 });
+    }) as unknown as typeof globalThis.fetch;
+    return {
+      calls,
+      releases,
+      releaseAll: () => {
+        open = false;
+        for (const release of releases) release();
+      },
+    };
+  }
+
+  afterEach(async () => {
+    const { setRefreshScopeProvider, setOnRefresh } = await import('../src/feeds/scheduler');
+    setRefreshScopeProvider(null);
+    setOnRefresh(null);
+  });
+
+  it('fetches the river, tag context, then remaining feeds', async () => {
+    const { refreshStaleFeeds, setRefreshScopeProvider } = await import('../src/feeds/scheduler');
+    await seed({
+      'priority-a': ['news'],
+      'priority-b': ['news'],
+      'priority-f': ['news'],
+    });
+    setRefreshScopeProvider(() => ({ riverScope: 'priority-f', activeTags: ['news'] }));
+    const calls: string[] = [];
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      calls.push(decodeURIComponent(String(input)));
+      return new Response(null, { status: 304 });
+    }) as unknown as typeof globalThis.fetch;
+
+    await refreshStaleFeeds();
+
+    expect(calls).toHaveLength(8);
+    expect(calls.slice(0, 4).map(requestedId)).toEqual([
+      'priority-f',
+      'priority-a',
+      'priority-b',
+      'priority-c',
+    ]);
+  });
+
+  it('retains normal order and one final callback in All mode', async () => {
+    const { refreshStaleFeeds, setRefreshScopeProvider, setOnRefresh } = await import('../src/feeds/scheduler');
+    await seed();
+    setRefreshScopeProvider(() => ({ riverScope: null, activeTags: [] }));
+    const callback = vi.fn(async () => {});
+    setOnRefresh(callback);
+    const calls: string[] = [];
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      calls.push(decodeURIComponent(String(input)));
+      return new Response(null, { status: 304 });
+    }) as unknown as typeof globalThis.fetch;
+
+    await refreshStaleFeeds();
+
+    expect(calls.slice(0, 4).map(requestedId)).toEqual(ids.slice(0, 4));
+    expect(callback).toHaveBeenCalledTimes(1);
+  });
+
+  it('promotes a newly selected pending feed without duplicating in-flight fetches', async () => {
+    const { refreshStaleFeeds, setRefreshScopeProvider } = await import('../src/feeds/scheduler');
+    await seed();
+    let riverScope: string | null = null;
+    setRefreshScopeProvider(() => ({ riverScope, activeTags: [] }));
+    const deferred = deferFetches();
+    const cycle = refreshStaleFeeds();
+    try {
+      await vi.waitFor(() => expect(deferred.calls).toHaveLength(4));
+      riverScope = 'priority-b';
+      deferred.releases[0]!();
+      await vi.waitFor(() => expect(deferred.calls).toHaveLength(5));
+      expect(requestedId(deferred.calls[4]!)).toBe('priority-e');
+      expect(deferred.calls.filter((call) => requestedId(call) === 'priority-b')).toHaveLength(1);
+
+      riverScope = 'priority-h';
+      deferred.releases[1]!();
+      await vi.waitFor(() => expect(deferred.calls).toHaveLength(6));
+      expect(requestedId(deferred.calls[5]!)).toBe('priority-h');
+
+      deferred.releases[2]!();
+      await vi.waitFor(() => expect(deferred.calls).toHaveLength(7));
+      expect(requestedId(deferred.calls[6]!)).toBe('priority-f');
+      deferred.releases[3]!();
+      await vi.waitFor(() => expect(deferred.calls).toHaveLength(8));
+      expect(requestedId(deferred.calls[7]!)).toBe('priority-g');
+    } finally {
+      deferred.releaseAll();
+      await cycle;
+    }
+    expect(deferred.calls).toHaveLength(8);
+    expect(new Set(deferred.calls.map(requestedId)).size).toBe(8);
+  });
+
+  it('reconciles the river tier early and still reconciles at cycle end', async () => {
+    const { refreshStaleFeeds, setRefreshScopeProvider, setOnRefresh } = await import('../src/feeds/scheduler');
+    const { markActive } = await import('../src/util/idle');
+    await seed();
+    markActive();
+    setRefreshScopeProvider(() => ({ riverScope: 'priority-a', activeTags: [] }));
+    const callback = vi.fn(async () => {});
+    setOnRefresh(callback);
+    const deferred = deferFetches();
+    let settled = false;
+    const cycle = refreshStaleFeeds().then(() => { settled = true; });
+    try {
+      await vi.waitFor(() => expect(deferred.calls).toHaveLength(4));
+      deferred.releases[0]!();
+      await vi.waitFor(() => expect(callback).toHaveBeenCalledTimes(1));
+      expect(settled).toBe(false);
+    } finally {
+      deferred.releaseAll();
+      await cycle;
+    }
+    expect(callback).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not repeat early reconciliation when returning to a previous river', async () => {
+    const { refreshStaleFeeds, setRefreshScopeProvider, setOnRefresh } = await import('../src/feeds/scheduler');
+    const { markActive } = await import('../src/util/idle');
+    await seed();
+    markActive();
+    let riverScope: string | null = 'priority-a';
+    setRefreshScopeProvider(() => ({ riverScope, activeTags: [] }));
+    const callback = vi.fn(async () => {});
+    setOnRefresh(callback);
+    const deferred = deferFetches();
+    const cycle = refreshStaleFeeds();
+    try {
+      await vi.waitFor(() => expect(deferred.calls).toHaveLength(4));
+      deferred.releases[0]!();
+      await vi.waitFor(() => expect(callback).toHaveBeenCalledTimes(1));
+      await vi.waitFor(() => expect(deferred.calls).toHaveLength(5));
+
+      riverScope = 'priority-b';
+      deferred.releases[1]!();
+      await vi.waitFor(() => expect(callback).toHaveBeenCalledTimes(2));
+      await vi.waitFor(() => expect(deferred.calls).toHaveLength(6));
+
+      riverScope = 'priority-a';
+      deferred.releases[2]!();
+      await vi.waitFor(() => expect(deferred.calls).toHaveLength(7));
+      expect(callback).toHaveBeenCalledTimes(2);
+    } finally {
+      deferred.releaseAll();
+      await cycle;
+    }
+    expect(callback).toHaveBeenCalledTimes(3);
+  });
+
+  it('continues remaining tiers when the prioritised feed fails', async () => {
+    const { refreshStaleFeeds, setRefreshScopeProvider } = await import('../src/feeds/scheduler');
+    await seed();
+    setRefreshScopeProvider(() => ({ riverScope: 'priority-a', activeTags: [] }));
+    const calls: string[] = [];
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      const call = decodeURIComponent(String(input));
+      calls.push(call);
+      return requestedId(call) === 'priority-a'
+        ? new Response('', { status: 500 })
+        : new Response(null, { status: 304 });
+    }) as unknown as typeof globalThis.fetch;
+
+    await refreshStaleFeeds();
+
+    expect(calls).toHaveLength(8);
+    expect((await getFeed('priority-a'))?.refreshError?.lastStatus).toBe(500);
+    expect((await getFeed('priority-f'))?.lastFetched).toBeTypeOf('number');
+  });
 });
 
 describe('refresh status', () => {

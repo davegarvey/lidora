@@ -6,7 +6,7 @@ Keep the article list current by reloading it when the background scheduler or s
 ## Requirements
 
 ### Requirement: Scheduler callback triggers UI refresh
-The scheduler SHALL notify after a refresh cycle processes at least one stale feed. If the user is active, the client SHALL reconcile feed/item data through the shared update coordinator. Reconciliation SHALL publish immediately only when the library-updates presentation policy permits; otherwise it SHALL prepare pending results. Idle users SHALL retain stored changes for the next permitted catch-up. The cycle's activity SHALL include its resulting reconciliation.
+The scheduler SHALL notify after a refresh cycle processes at least one stale feed, and early once its river-scope tier finishes. For active users the client SHALL reconcile feed/item data through the shared update coordinator, publishing only when the library-updates policy permits, otherwise preparing pending results. Idle users SHALL retain stored changes for permitted catch-up. Cycle activity SHALL include its reconciliation.
 
 #### Scenario: Scheduler fetches new RSS items while user is active
 - **WHEN** background feed processing completes while the user is active
@@ -21,6 +21,11 @@ The scheduler SHALL notify after a refresh cycle processes at least one stale fe
 #### Scenario: Scheduler tick with no stale feeds
 - **WHEN** the scheduler processes no stale feeds
 - **THEN** it SHALL NOT trigger a redundant list reload
+
+#### Scenario: River-scope tier finishes before remaining feeds
+- **WHEN** the prioritised river-scope feeds of a background cycle have been processed while other feeds are still pending
+- **THEN** the client SHALL reconcile the affected data without waiting for the remaining feeds
+- **AND** presentation SHALL still follow the library-updates policy
 
 ### Requirement: Sync callback triggers UI refresh
 Sync SHALL notify when applying remote data that invalidates library presentation, including server-polled articles. Notifications SHALL enter the shared coordinator, which SHALL apply the library-updates presentation policy and include reconciliation in activity. First-time setup SHALL prepare a current initial presentation regardless of idle state. Empty unchanged pulls SHALL NOT cause a redundant list reload.

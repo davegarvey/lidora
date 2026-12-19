@@ -76,7 +76,7 @@ async function getSettings(): Promise<AppSettings> {
 async function saveSettings(settings: AppSettings): Promise<void> {
   await setMeta(SETTINGS_KEY, settings);
 }
-import { refreshStaleFeeds, fetchNewFeeds, fetchingState, startScheduler, setOnRefresh, setOnLibraryActivity, setOnScheduledSync } from './feeds/scheduler';
+import { refreshStaleFeeds, fetchNewFeeds, fetchingState, startScheduler, setOnRefresh, setOnLibraryActivity, setOnScheduledSync, setRefreshScopeProvider } from './feeds/scheduler';
 import { clearServerCoverage } from './sync/coverage';
 import { enqueueFlag, clearAllDirty, enqueueStatsIfSync, enqueueReadMarkerIfSync } from './sync/queue';
 import { resetSyncStatus } from './sync/status';
@@ -429,6 +429,7 @@ export const AppProvider: ParentComponent = (props) => {
     if (recomputeFrame !== null && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(recomputeFrame);
     stopCatchup?.();
     setOnScheduledSync(null);
+    setRefreshScopeProvider(null);
     if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', onVisibilityChange);
     if (typeof window !== 'undefined') window.removeEventListener('online', onOnline);
   });
@@ -1160,6 +1161,7 @@ export const AppProvider: ParentComponent = (props) => {
         if (disposed) return;
       }
     }
+    setRefreshScopeProvider(() => ({ riverScope: state.riverScope, activeTags: state.activeTags }));
     setOnRefresh(async () => { if (readMigrationState() === 'idle' && manualRefreshDepth === 0 && !isIdle()) await reloadBoth(); });
     setOnSync(async (force) => {
       if (readMigrationState() !== 'idle') return;
