@@ -11,16 +11,20 @@ import { feedsMatchingTags, refreshActionLabel } from '../feeds/scope';
 export function Sidebar(props: { onNavigate?: () => void }) {
   const ctx = useApp();
 
-  const selectFeed = (feed: Feed) => {
-    ctx.setRiverScope(feed.id);
-    void ctx.saveSettingsPatch({ lastFeedUrl: feed.url });
+  const selectAll = () => {
+    ctx.setRiverScope(null);
+    void ctx.saveSettingsPatch({ lastFeedUrl: null });
     void ctx.reloadItems();
     props.onNavigate?.();
   };
 
-  const selectAll = () => {
-    ctx.setRiverScope(null);
-    void ctx.saveSettingsPatch({ lastFeedUrl: null });
+  const selectFeed = (feed: Feed) => {
+    if (ctx.state.riverScope === feed.id) {
+      selectAll();
+      return;
+    }
+    ctx.setRiverScope(feed.id);
+    void ctx.saveSettingsPatch({ lastFeedUrl: feed.url });
     void ctx.reloadItems();
     props.onNavigate?.();
   };
