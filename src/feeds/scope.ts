@@ -21,9 +21,12 @@ export function refreshTargetForSelection(
   riverScope: string | null,
   activeTags: readonly string[],
 ): RefreshTarget {
-  if (riverScope !== null) return new Set([riverScope]);
-  if (activeTags.length === 0) return new Set(feeds.map((feed) => feed.id));
-  return new Set(feedsMatchingTags(feeds, activeTags).map((feed) => feed.id));
+  if (activeTags.length === 0) {
+    return riverScope === null ? new Set(feeds.map((feed) => feed.id)) : new Set([riverScope]);
+  }
+  const matching = new Set(feedsMatchingTags(feeds, activeTags).map((feed) => feed.id));
+  if (riverScope !== null) return matching.has(riverScope) ? new Set([riverScope]) : new Set();
+  return matching;
 }
 
 export function refreshActionLabel(riverScope: string | null, activeTags: readonly string[]): string {

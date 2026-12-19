@@ -30,6 +30,16 @@ describe('refresh target selection', () => {
     expect(refreshTargetForSelection(feeds, null, ['development', 'DESIGN'])).toEqual(new Set(['dev', 'design']));
   });
 
+  it('narrows matching tags to the selected feed', () => {
+    expect(refreshTargetForSelection(feeds, 'dev', ['development'])).toEqual(new Set(['dev']));
+    expect(refreshTargetForSelection(feeds, 'design', ['development', 'DESIGN'])).toEqual(new Set(['design']));
+  });
+
+  it('keeps a selected feed outside the active tags as an empty target', () => {
+    expect(refreshTargetForSelection(feeds, 'design', ['development'])).toEqual(new Set());
+    expect(refreshTargetForSelection(feeds, 'missing', ['development'])).toEqual(new Set());
+  });
+
   it('keeps an unmatched tag as an empty target', () => {
     expect(refreshTargetForSelection(feeds, null, ['missing'])).toEqual(new Set());
   });
@@ -50,5 +60,9 @@ describe('refresh action labels', () => {
 
   it('describes a tag scope', () => {
     expect(refreshActionLabel(null, ['news'])).toBe('Refresh selected feeds');
+  });
+
+  it('describes a combined feed and tag scope as the selected feed', () => {
+    expect(refreshActionLabel('feed-id', ['news'])).toBe('Refresh selected feed');
   });
 });
