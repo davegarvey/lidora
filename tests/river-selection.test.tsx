@@ -6,6 +6,8 @@ import { Sidebar } from '../src/components/Sidebar';
 import { upsertFeed } from '../src/db/feeds';
 import { bulkUpsertItems } from '../src/db/items';
 import { getDb } from '../src/db/open';
+import { setMeta } from '../src/db/meta';
+import { refreshStaleFeeds, setRefreshScopeProvider, startScheduler, type RefreshScopeSelection } from '../src/feeds/scheduler';
 import type { Feed, Item } from '../src/db/types';
 
 vi.mock('../src/feeds/scheduler', async (importOriginal) => ({
@@ -14,6 +16,7 @@ vi.mock('../src/feeds/scheduler', async (importOriginal) => ({
   stopScheduler: vi.fn(),
   refreshStaleFeeds: vi.fn(async () => {}),
   fetchNewFeeds: vi.fn(async () => {}),
+  setRefreshScopeProvider: vi.fn(),
 }));
 vi.mock('../src/sync/init', () => ({
   bootSync: vi.fn(async () => {}),
@@ -81,6 +84,7 @@ afterEach(() => {
   dispose = undefined;
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
+  vi.useRealTimers();
 });
 
 async function mount(withSidebar = false) {
@@ -114,6 +118,50 @@ describe('river feed and tag selection', () => {
     expect(ctx.state.activeTags).toEqual([]);
     expect(ctx.state.riverScope).toBeNull();
     expect(ctx.items().map((entry) => entry.feedId)).toEqual(['news-a', 'news-b', 'design']);
+  });
+
+  it('provides the restored selection before the boot scheduler starts', async () => {
+    await setMeta('settings', { lastFeedUrl: 'https://news-a.example/feed' });
+    await mount();
+
+    expect(ctx.state.riverScope).toBe('news-a');
+    const provider = vi.mocked(setRefreshScopeProvider).mock.calls.at(-1)?.[0];
+    expect(provider).toBeTypeOf('function');
+    expect(provider!()).toEqual({ riverScope: 'news-a', activeTags: [] });
+    const providerOrder = vi.mocked(setRefreshScopeProvider).mock.invocationCallOrder.at(-1)!;
+    const schedulerOrder = vi.mocked(startScheduler).mock.invocationCallOrder.at(-1)!;
+    expect(providerOrder).toBeLessThan(schedulerOrder);
+  });
+
+  it('uses the restored selection for a foreground refresh', async () => {
+    await setMeta('settings', { lastFeedUrl: 'https://news-a.example/feed' });
+    await mount();
+    const provider = vi.mocked(setRefreshScopeProvider).mock.calls.at(-1)?.[0];
+    expect(provider).toBeTypeOf('function');
+    let observed: RefreshScopeSelection | undefined;
+    vi.mocked(refreshStaleFeeds).mockClear();
+    vi.mocked(refreshStaleFeeds).mockImplementation(async () => { observed = provider!(); });
+    const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+    document.dispatchEvent(new Event('visibilitychange'));
+    const now = Date.now();
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(now + 6 * 60_000);
+
+    visibility.mockReturnValue('visible');
+    document.dispatchEvent(new Event('visibilitychange'));
+
+    await vi.waitFor(() => expect(observed).toEqual({ riverScope: 'news-a', activeTags: [] }));
+  });
+
+  it('provides live feed and tag selection changes to the scheduler', async () => {
+    await mount();
+    const provider = vi.mocked(setRefreshScopeProvider).mock.calls.at(-1)?.[0];
+    expect(provider).toBeTypeOf('function');
+
+    ctx.toggleTag('news');
+    ctx.setRiverScope('news-a');
+
+    expect(provider!()).toEqual({ riverScope: 'news-a', activeTags: ['news'] });
   });
 
   it('toggles a feed off when its sidebar row is clicked again', async () => {

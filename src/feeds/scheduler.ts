@@ -3,7 +3,7 @@ import { getFeed, listFeeds, updateFeed, upsertFeed } from '../db/feeds';
 import { bulkUpsertItems } from '../db/items';
 import { fetchFeed, type FeedSourceStatus } from './fetch';
 import { parseFeedResponsive, parsedToItems } from './parse';
-import type { RefreshTarget } from './scope';
+import { refreshTiersForSelection, type RefreshTarget } from './scope';
 import type { Feed, FeedRefreshError } from '../db/types';
 import {
   DEFAULT_LEARNED_INTERVAL_MS,
@@ -36,6 +36,19 @@ let schedulerEpoch: number | null = null;
 let onRefresh: (() => void | Promise<void>) | null = null;
 let onLibraryActivity: ((active: boolean) => void) | null = null;
 let onScheduledSync: (() => Promise<void>) | null = null;
+
+export interface RefreshScopeSelection {
+  riverScope: string | null;
+  activeTags: readonly string[];
+}
+
+export type RefreshScopeProvider = () => RefreshScopeSelection;
+
+let refreshScopeProvider: RefreshScopeProvider | null = null;
+
+export function setRefreshScopeProvider(fn: RefreshScopeProvider | null): void {
+  refreshScopeProvider = fn;
+}
 
 export function setOnRefresh(fn: (() => void | Promise<void>) | null): void {
   onRefresh = fn;
@@ -105,7 +118,7 @@ export async function refreshStaleFeeds(options: RefreshOptions = {}): Promise<v
     if (f.lastFetched != null && isServerCovered(f.id, now)) return false;
     return scheduledFeedDueAt(f, schedulerEpoch, now) <= now;
   });
-  await runRefresh(stale, { reload: !forceAll });
+  await runRefresh(stale, { reload: !forceAll, prioritise: target === undefined && !forceAll });
   void scheduleAutomaticRun();
 }
 
@@ -116,10 +129,14 @@ export async function fetchNewFeeds(): Promise<void> {
   void scheduleAutomaticRun();
 }
 
-async function runRefresh(feeds: Feed[], options: { reload: boolean }): Promise<void> {
+async function runRefresh(feeds: Feed[], options: { reload: boolean; prioritise?: boolean }): Promise<void> {
   if (feeds.length > 0) onLibraryActivity?.(true);
   try {
-    await mapConcurrent(feeds, (f) => refreshFeed(f), 4);
+    if (options.prioritise && refreshScopeProvider) {
+      await runPrioritisedRefresh(feeds, refreshScopeProvider, options.reload);
+    } else {
+      await mapConcurrent(feeds, (f) => refreshFeed(f), 4);
+    }
     await runStorageRetention().catch(() => undefined);
     if (options.reload && feeds.length > 0 && onRefresh && !isIdle()) {
       await onRefresh();
@@ -127,6 +144,47 @@ async function runRefresh(feeds: Feed[], options: { reload: boolean }): Promise<
   } finally {
     if (feeds.length > 0) onLibraryActivity?.(false);
   }
+}
+
+async function runPrioritisedRefresh(
+  feeds: Feed[],
+  provider: RefreshScopeProvider,
+  reload: boolean,
+): Promise<void> {
+  const pending = [...feeds];
+  const unfinished = new Set(feeds.map((feed) => feed.id));
+  const earlyRiverKeys = new Set<string>();
+  const currentTiers = () => {
+    const selection = provider();
+    return refreshTiersForSelection(feeds, selection.riverScope, selection.activeTags);
+  };
+  const takeNext = (): Feed | undefined => {
+    const { river, tags } = currentTiers();
+    const riverIndex = pending.findIndex((feed) => river.has(feed.id));
+    if (riverIndex >= 0) return pending.splice(riverIndex, 1)[0];
+    const tagIndex = pending.findIndex((feed) => tags.has(feed.id));
+    if (tagIndex >= 0) return pending.splice(tagIndex, 1)[0];
+    return pending.shift();
+  };
+  const workers = Array.from({ length: Math.min(4, feeds.length) }, async () => {
+    while (pending.length > 0) {
+      const feed = takeNext();
+      if (!feed) return;
+      await refreshFeed(feed);
+      unfinished.delete(feed.id);
+      const riverIds = [...currentTiers().river];
+      if (reload && unfinished.size > 0 && riverIds.length > 0 && riverIds.every((id) => !unfinished.has(id))) {
+        const key = riverIds.sort().join('\0');
+        if (!earlyRiverKeys.has(key)) {
+          earlyRiverKeys.add(key);
+          if (onRefresh && !isIdle()) await onRefresh();
+        }
+      }
+    }
+  });
+  const settled = await Promise.allSettled(workers);
+  const failure = settled.find((result): result is PromiseRejectedResult => result.status === 'rejected');
+  if (failure) throw failure.reason;
 }
 
 export function stableFeedJitter(feedId: string): number {

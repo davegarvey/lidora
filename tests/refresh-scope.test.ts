@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Feed } from '../src/db/types';
-import { refreshActionLabel, refreshTargetForSelection } from '../src/feeds/scope';
+import { refreshActionLabel, refreshTargetForSelection, refreshTiersForSelection } from '../src/feeds/scope';
 
 const feed = (id: string, tags?: string[]): Feed => ({
   id,
@@ -46,6 +46,59 @@ describe('refresh target selection', () => {
 
   it('ignores the starred item filter because it is not part of the target', () => {
     expect(refreshTargetForSelection(feeds, null, [])).toEqual(new Set(['dev', 'design', 'untagged']));
+  });
+});
+
+describe('refresh tiers', () => {
+  const feeds = [
+    feed('dev', ['Development']),
+    feed('design', ['design']),
+    feed('untagged'),
+  ];
+
+  it('keeps All mode in the normal-order remainder', () => {
+    expect(refreshTiersForSelection(feeds, null, [])).toEqual({
+      river: new Set(),
+      tags: new Set(),
+      rest: new Set(['dev', 'design', 'untagged']),
+    });
+  });
+
+  it('puts a selected feed before every other feed', () => {
+    expect(refreshTiersForSelection(feeds, 'design', [])).toEqual({
+      river: new Set(['design']),
+      tags: new Set(),
+      rest: new Set(['dev', 'untagged']),
+    });
+  });
+
+  it('puts tag matches in the river tier when no feed is selected', () => {
+    expect(refreshTiersForSelection(feeds, null, ['development', 'DESIGN'])).toEqual({
+      river: new Set(['dev', 'design']),
+      tags: new Set(),
+      rest: new Set(['untagged']),
+    });
+  });
+
+  it('puts other tag matches between the selected feed and the remainder', () => {
+    expect(refreshTiersForSelection(feeds, 'dev', ['development', 'DESIGN'])).toEqual({
+      river: new Set(['dev']),
+      tags: new Set(['design']),
+      rest: new Set(['untagged']),
+    });
+  });
+
+  it('skips an empty river tier and limits IDs to the supplied feeds', () => {
+    expect(refreshTiersForSelection(feeds, 'design', ['development'])).toEqual({
+      river: new Set(),
+      tags: new Set(['dev']),
+      rest: new Set(['design', 'untagged']),
+    });
+    expect(refreshTiersForSelection(feeds, 'missing', [])).toEqual({
+      river: new Set(),
+      tags: new Set(),
+      rest: new Set(['dev', 'design', 'untagged']),
+    });
   });
 });
 

@@ -3,6 +3,12 @@ import { normalizeTag } from '../util/tags';
 
 export type RefreshTarget = ReadonlySet<string>;
 
+export interface RefreshTiers {
+  river: RefreshTarget;
+  tags: RefreshTarget;
+  rest: RefreshTarget;
+}
+
 export function feedsMatchingTags(feeds: Feed[], activeTags: readonly string[]): Feed[] {
   const tagSet = new Set(
     activeTags
@@ -27,6 +33,27 @@ export function refreshTargetForSelection(
   const matching = new Set(feedsMatchingTags(feeds, activeTags).map((feed) => feed.id));
   if (riverScope !== null) return matching.has(riverScope) ? new Set([riverScope]) : new Set();
   return matching;
+}
+
+export function refreshTiersForSelection(
+  feeds: Feed[],
+  riverScope: string | null,
+  activeTags: readonly string[],
+): RefreshTiers {
+  const rest = new Set(feeds.map((feed) => feed.id));
+  if (riverScope === null && activeTags.length === 0) {
+    return { river: new Set(), tags: new Set(), rest };
+  }
+  const river = new Set(
+    [...refreshTargetForSelection(feeds, riverScope, activeTags)].filter((id) => rest.has(id)),
+  );
+  const tags = new Set(feedsMatchingTags(feeds, activeTags).map((feed) => feed.id));
+  for (const id of river) {
+    tags.delete(id);
+    rest.delete(id);
+  }
+  for (const id of tags) rest.delete(id);
+  return { river, tags, rest };
 }
 
 export function refreshActionLabel(riverScope: string | null, activeTags: readonly string[]): string {
