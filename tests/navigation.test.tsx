@@ -104,14 +104,14 @@ describe('stats navigation', () => {
     dispose();
   });
 
-  it('keeps feed scope visible and selectable while reading', () => {
+  it('toggles the active feed scope off while reading', () => {
     const { ctx, setRiverScope } = makeContext(false, 'reading');
     contextRef.value = ctx;
     const dispose = render(() => <Sidebar />, document.body);
     const feed = document.querySelector<HTMLElement>('.feed');
     expect(feed?.classList.contains('active')).toBe(true);
     feed?.click();
-    expect(setRiverScope).toHaveBeenCalledWith('f1');
+    expect(setRiverScope).toHaveBeenCalledWith(null);
     dispose();
   });
 

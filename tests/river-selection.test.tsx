@@ -2,6 +2,7 @@ import 'fake-indexeddb/auto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { render } from 'solid-js/web';
 import { AppProvider, useApp, type AppContext } from '../src/state';
+import { Sidebar } from '../src/components/Sidebar';
 import { upsertFeed } from '../src/db/feeds';
 import { bulkUpsertItems } from '../src/db/items';
 import { getDb } from '../src/db/open';
@@ -86,9 +87,16 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-async function mount() {
-  dispose = render(() => <AppProvider><Probe /></AppProvider>, document.body);
+async function mount(withSidebar = false) {
+  dispose = render(() => <AppProvider>{withSidebar ? <Sidebar /> : null}<Probe /></AppProvider>, document.body);
   await vi.waitFor(() => expect(ctx.hydrated()).toBe(true));
+}
+
+function feedRow(feedId: string): HTMLElement {
+  const row = [...document.querySelectorAll<HTMLElement>('.feed')]
+    .find((entry) => entry.querySelector('.title')?.textContent === feedId);
+  if (!row) throw new Error(`Feed row not found: ${feedId}`);
+  return row;
 }
 
 describe('river feed and tag selection', () => {
@@ -154,5 +162,34 @@ describe('river feed and tag selection', () => {
     ctx.setRiverScope('news-a');
 
     expect(provider!()).toEqual({ riverScope: 'news-a', activeTags: ['news'] });
+  });
+
+  it('toggles a feed off when its sidebar row is clicked again', async () => {
+    await mount(true);
+
+    feedRow('news-a').click();
+    await vi.waitFor(() => expect(ctx.items().map((entry) => entry.feedId)).toEqual(['news-a']));
+    expect(ctx.state.riverScope).toBe('news-a');
+    expect(ctx.settings().lastFeedUrl).toBe('https://news-a.example/feed');
+
+    feedRow('news-a').click();
+    await vi.waitFor(() => expect(ctx.items().map((entry) => entry.feedId)).toEqual(['news-a', 'news-b', 'design']));
+    expect(ctx.state.riverScope).toBeNull();
+    expect(ctx.settings().lastFeedUrl).toBeNull();
+  });
+
+  it('clears the feed and tags when the selected sidebar row is clicked again', async () => {
+    await mount(true);
+    ctx.toggleTag('news');
+    await vi.waitFor(() => expect(ctx.items().map((entry) => entry.feedId)).toEqual(['news-a', 'news-b']));
+
+    feedRow('news-a').click();
+    await vi.waitFor(() => expect(ctx.items().map((entry) => entry.feedId)).toEqual(['news-a']));
+    expect(ctx.state.activeTags).toEqual(['news']);
+
+    feedRow('news-a').click();
+    await vi.waitFor(() => expect(ctx.items().map((entry) => entry.feedId)).toEqual(['news-a', 'news-b', 'design']));
+    expect(ctx.state.riverScope).toBeNull();
+    expect(ctx.state.activeTags).toEqual([]);
   });
 });
