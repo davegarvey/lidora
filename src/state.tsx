@@ -131,9 +131,9 @@ export interface AppState {
   pairResult: PairResult | null;
   /** The Settings section on show; null shows the section list (Appearance on wide screens). */
   settingsPath: SettingsSection | null;
-  /** The feed ID the river is currently scoped to; null = All. */
+  /** The feed ID the river is currently scoped to; null = no feed scope. */
   riverScope: string | null;
-  /** Active tag filters (OR semantics). Mutually exclusive with riverScope. */
+  /** Active tag filters (OR semantics), preserved when narrowing to a feed. */
   activeTags: string[];
   /** "current" item being viewed in the reading view; null when in river. */
   currentItem: Item | null;
@@ -690,7 +690,7 @@ export const AppProvider: ParentComponent = (props) => {
   const setRiverScope = (feedId: string | null) => {
     if (state.view === 'stats' || state.view === 'settings') history.pushState(null, '', '/');
     const view = viewAfterScopeChange(state.view, typeof window === 'undefined' ? 0 : window.innerWidth);
-    setState({ riverScope: feedId, activeTags: [], focusedIndex: -1, view });
+    setState({ riverScope: feedId, activeTags: feedId === null ? [] : state.activeTags, focusedIndex: -1, view });
   };
 
   const openStats = () => {

@@ -330,7 +330,10 @@ function EmptyState() {
   const [addingSamples, setAddingSamples] = createSignal(false);
   const [sampleError, setSampleError] = createSignal(false);
   const hasFeeds = ctx.feeds().length > 0;
-  const caughtUp = () => ctx.state.readMode === 'unread' && ctx.hasScopedItems() && !Object.keys(ctx.feedErrors()).some((id) => ctx.state.riverScope ? id === ctx.state.riverScope : ctx.feeds().some((feed) => feed.id === id && (ctx.state.activeTags.length === 0 || feed.tags?.some((tag) => ctx.state.activeTags.includes(tag)))));
+  const caughtUp = () => {
+    const scope = refreshTargetForSelection(ctx.feeds(), ctx.state.riverScope, ctx.state.activeTags);
+    return ctx.state.readMode === 'unread' && ctx.hasScopedItems() && !Object.keys(ctx.feedErrors()).some((id) => scope.has(id));
+  };
 
   if (!hasFeeds) {
     const sampleFeeds = [

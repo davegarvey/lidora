@@ -299,6 +299,26 @@ describe('River loading vs empty state', () => {
     } else expect(document.body.textContent).not.toContain('You’re caught up');
   });
 
+  it('checks errors against the combined feed and tag scope', () => {
+    const m = createRoot((d) => { disposeCtx = d; return makeCtx(); });
+    const [errors, setErrors] = createSignal<Record<string, string>>({ f2: 'Refresh failed' });
+    m.ctx.setState({ readMode: 'unread', riverScope: 'f1', activeTags: ['news'] });
+    m.ctx.hasScopedItems = () => true;
+    m.ctx.feedErrors = errors;
+    m.setFeeds([
+      { id: 'f1', url: 'https://f1.example/feed', title: 'One', tags: ['news'], lastFetched: 1 } as Feed,
+      { id: 'f2', url: 'https://f2.example/feed', title: 'Two', tags: ['other'], lastFetched: 1 } as Feed,
+    ]);
+    m.setHydrated(true);
+    ctxRef.value = m.ctx;
+    dispose = render(() => <River />, document.body);
+    expect(document.body.textContent).toContain('You’re caught up');
+
+    setErrors({ f1: 'Refresh failed' });
+    expect(document.body.textContent).toContain('No items yet');
+    expect(document.body.textContent).not.toContain('You’re caught up');
+  });
+
   it('shows fetching feedback instead of caught up while a scoped feed loads', () => {
     const m = createRoot((d) => { disposeCtx = d; return makeCtx(); });
     m.ctx.setState({ readMode: 'unread', activeTags: ['news'] });
