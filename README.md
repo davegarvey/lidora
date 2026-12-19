@@ -15,7 +15,7 @@ provides multi-device sync and AI agent integration.
 - **Portable**: export/import subscriptions as OPML, or create a full-library backup for recovery.
 - **Offline**: installable PWA; works offline against cached data.
 - **Deploy anywhere**: local dev, Node/Bun server, Docker, or Cloudflare Workers — all from one codebase.
-- **Combined feed and tag filters**: selecting a feed keeps the active tags selected and narrows the river to that feed within them; choose `all` to clear both selections.
+- **Combined feed and tag filters**: selecting a feed keeps the active tags selected and narrows the river to that feed within them; click the selected feed again or choose `all` to clear both selections and restore items from all feeds.
 - **Unread filter**: switch between Unread and All within the selected feed or tags, using the toggle in the article list header. The choice is remembered on each device; Starred shows both read and unread saved articles.
 - **Article order**: choose Latest or For you within the current feed and tag filters, using the toggle in the article list header. For you balances recency with recent reading behavior and optional More/Less feedback for a feed; it keeps each feed's articles newest-first. The choice and feedback stay on this device. Thumbs in the river and reading pane steer the feed's ranking, not the individual article.
 - **Full-text**: summary-only feeds get full-text extraction via Readability.
