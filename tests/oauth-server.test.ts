@@ -116,7 +116,7 @@ describe('library-managed OAuth and Lidora approvals', () => {
   it('rejects a missing or incorrect PKCE verifier and authorization-code replay', async () => {
     const request = await pending(fetcher);
     const code = await approve(fetcher, request);
-    expect((await exchange(fetcher, request, code, { code_verifier: 'b'.repeat(43) })).status).toBe(401);
+    expect((await exchange(fetcher, request, code, { code_verifier: 'b'.repeat(43) })).status).toBe(400);
     expect((await exchange(fetcher, request, code)).status).toBe(400);
     const fresh = await connected(fetcher);
     expect((await exchange(fetcher, fresh, fresh.code)).status).toBe(400);
