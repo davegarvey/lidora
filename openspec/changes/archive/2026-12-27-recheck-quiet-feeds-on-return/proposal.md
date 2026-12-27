@@ -6,6 +6,8 @@ Measured with 40 real feeds, a feed that is checked on return offers its new pos
 
 - On arrival (launch, return, idle catch-up or reconnection), the browser fetches every feed last checked more than an hour ago, not only those covered by server polling.
 - The feed proxy no longer uses `s-maxage` as a freshness hint. `max-age`, `Expires`, `<ttl>` and `sy:updatePeriod` still apply.
+- Within a tier, the most overdue feeds are fetched first, and the first new articles of a cycle are offered after 250 ms rather than 1 second.
+- Feed bodies the proxy has already bounded are no longer passed through a second size check, which reduces CPU time.
 
 ## Capabilities
 
@@ -17,8 +19,10 @@ None.
 
 - `upstream-request-governance`: feeds are due on arrival an hour after their last check.
 - `shared-feed-cache`: `s-maxage` is not a freshness hint.
+- `river-refresh-priority`: feeds are ordered by how overdue they are within a tier.
+- `event-driven-refresh`: the first reconciliation of a cycle may start after 250 ms.
 
 ## Impact
 
-- `src/feeds/scheduler.ts`, `server/fetch.ts`, their tests and the README.
+- `src/feeds/scheduler.ts`, `server/fetch.ts`, `server/handle.ts`, their tests and the README.
 - More `/feed` requests on arrival from browsers with many quiet feeds, and more upstream requests to publishers that send a long `s-maxage`.

@@ -1235,6 +1235,49 @@ describe('catch-up on arrival', () => {
     expect(callback).toHaveBeenCalledTimes(2);
   });
 
+  it('fetches the most overdue feeds first within the visible scope', async () => {
+    const { refreshStaleFeeds, setRefreshScopeProvider } = await import('../src/feeds/scheduler');
+    const lastFetched = Date.now() - 3 * HOUR;
+    const intervals: Array<[string, number]> = [['order-quiet', 24], ['order-daily', 12], ['order-busy', 0.5], ['order-hourly', 1], ['order-slow', 6]];
+    for (const [id, hours] of intervals) {
+      await upsertFeed({ id, url: `https://${id}.example/feed.xml`, title: id, learnedIntervalMs: hours * HOUR, lastFetched });
+    }
+    setRefreshScopeProvider(() => ({ riverScope: null, activeTags: [] }));
+    const calls: string[] = [];
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      calls.push(new URL(new URL(String(input), 'https://lidora.test').searchParams.get('url')!).hostname.replace('.example', ''));
+      return new Response(null, { status: 304 });
+    }) as unknown as typeof globalThis.fetch;
+
+    await refreshStaleFeeds({ catchUp: true });
+
+    expect(calls).toEqual(['order-busy', 'order-hourly', 'order-slow', 'order-daily', 'order-quiet']);
+  });
+
+  it('offers the first new articles within half a second while other feeds are pending', async () => {
+    const { refreshStaleFeeds, setRefreshScopeProvider, setOnRefresh } = await import('../src/feeds/scheduler');
+    const { markActive } = await import('../src/util/idle');
+    await seedDue(['pending-feed', 'ready-feed']);
+    markActive();
+    setRefreshScopeProvider(() => ({ riverScope: null, activeTags: [] }));
+    const callback = vi.fn(async () => {});
+    setOnRefresh(callback);
+    let release: (() => void) | undefined;
+    const pending = new Promise<void>((resolve) => { release = resolve; });
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      if (String(input).includes('pending-feed')) await pending;
+      return new Response(rssWithItems(['one']), { status: 200 });
+    }) as unknown as typeof globalThis.fetch;
+
+    const cycle = refreshStaleFeeds({ catchUp: true });
+    try {
+      await vi.waitFor(() => expect(callback).toHaveBeenCalledTimes(1), { timeout: 500 });
+    } finally {
+      release!();
+      await cycle;
+    }
+  });
+
   it('spaces out reconciles that are expensive', async () => {
     const { refreshStaleFeeds, setRefreshScopeProvider, setOnRefresh } = await import('../src/feeds/scheduler');
     const { markActive } = await import('../src/util/idle');
