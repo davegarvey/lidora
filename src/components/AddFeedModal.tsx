@@ -1,6 +1,6 @@
 import { createSignal, Show, For, onMount } from 'solid-js';
 import { useApp } from '../state';
-import { discoverFeed } from '../feeds/discover';
+import { discoverFeed, normaliseFeedAddress } from '../feeds/discover';
 import { upsertFeed } from '../db/feeds';
 import { bulkUpsertItems } from '../db/items';
 import { parsedToItems } from '../feeds/parse';
@@ -21,28 +21,19 @@ export function AddFeedModal() {
     requestAnimationFrame(() => inputRef?.focus());
   });
 
-  const urlError = () => {
-    const raw = url().trim();
-    if (!raw) return null;
-    try {
-      const parsed = new URL(raw);
-      if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
-        return 'URL must start with http:// or https://';
-      }
-      return null;
-    } catch {
-      return 'Enter a valid URL';
-    }
-  };
-
   const discover = async () => {
+    const address = normaliseFeedAddress(url());
+    if (!address) {
+      setError('Enter a site address, such as example.com');
+      return;
+    }
     setError(null);
     setDiscovered(null);
     setDiscovering(true);
     try {
-      const d = await discoverFeed(url().trim());
+      const d = await discoverFeed(address);
       if (!d) {
-        setError("Couldn't find a feed at this URL");
+        setError("Couldn't find a feed there. Check the address, or paste the link to the site's RSS feed.");
       } else {
         setDiscovered(d);
       }
@@ -86,25 +77,21 @@ export function AddFeedModal() {
         <input
           ref={inputRef}
           type="url"
-          placeholder="Paste a website or feed URL…"
+          placeholder="Website or feed address…"
+          aria-label="Website or feed address"
           value={url()}
-          onInput={(e) => setUrl(e.currentTarget.value)}
+          onInput={(e) => { setUrl(e.currentTarget.value); setError(null); }}
           onPaste={() => !discovering() && setTimeout(() => void discover(), 0)}
-          onKeyDown={(e) => e.key === 'Enter' && void discover()}
+          onKeyDown={(e) => e.key === 'Enter' && !discovering() && url().trim() && void discover()}
           disabled={!!discovered()}
         />
-        <Show when={!discovering() && !error() && urlError()}>
-          <p class="error" style="margin: 4px 0 0 0">{urlError()}</p>
-        </Show>
         <Show when={discovering()}>
           <p style={{ "font-size": "13px", color: "var(--subtext)", margin: "8px 0" }}>
             Discovering…
           </p>
         </Show>
         <Show when={error()}>
-          <p class="error">{error()}</p>
-          <button class="btn" onClick={() => void discover()}>Retry</button>{' '}
-          <button class="btn subtle" onClick={() => ctx.closeModal()}>Cancel</button>
+          <p class="error" role="alert">{error()}</p>
         </Show>
           <Show when={discovered()}>
             <div class="samples">
@@ -128,9 +115,9 @@ export function AddFeedModal() {
         <Show when={discovered()}>
           <button class="btn primary" onClick={() => void subscribe()}>Subscribe</button>
         </Show>
-        <Show when={!discovered() && !error()}>
-          <button class="btn primary" onClick={() => void discover()} disabled={discovering() || !url().trim() || !!urlError()}>
-            Discover
+        <Show when={!discovered()}>
+          <button class="btn primary" onClick={() => void discover()} disabled={discovering() || !url().trim()}>
+            {error() ? 'Try again' : 'Discover'}
           </button>
         </Show>
       </div>

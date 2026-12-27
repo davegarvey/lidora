@@ -74,3 +74,10 @@ The `AppState` SHALL include a `starredOnly: boolean` field (default `false`). T
 #### Scenario: View switches preserve starred filter
 - **WHEN** `setRiverScope` or `toggleTag` is called
 - **THEN** `starredOnly` SHALL remain unchanged
+
+### Requirement: Starred rows show a star
+A starred article SHALL show a filled star beside its age in the article list at every viewport size, with the accessible name "Starred". Articles that are not starred SHALL show no mark there.
+
+#### Scenario: Starred article on a phone
+- **WHEN** the article list on a phone includes a starred article
+- **THEN** its row shows a filled star without any gesture

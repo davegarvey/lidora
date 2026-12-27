@@ -44,7 +44,7 @@
   --mantle: #e6e9ef;
   --surface: #dce0e8;
   --text: #4c4f69;
-  --subtext: #6c6f85;
+  --subtext: #5c5f77;
   --overlay: #bcc0cc;
   --crust: #d4d8e0;
   --accent: #8839ef;        /* Latte mauve */
@@ -53,6 +53,7 @@
   --red: #d20f39;
   --warning: #a14a00;
   --accent-text: #6400c8;
+  --read-opacity: 0.95;
   --hairline: rgba(76, 79, 105, 0.10);
   --shadow: 0 6px 24px rgba(76, 79, 105, 0.10);
   --serif-stack: "XCharter", Charter, "Iowan Old Style", Georgia, serif;
@@ -77,6 +78,7 @@
   --red: #f38ba8;
   --warning: #f9e2af;
   --accent-text: #f5c2e7;
+  --read-opacity: 0.75;
   --hairline: rgba(205, 214, 244, 0.08);
   --shadow: 0 6px 24px rgba(0, 0, 0, 0.45);
   color-scheme: dark;
@@ -97,6 +99,7 @@
     --red: #f38ba8;
     --warning: #f9e2af;
     --accent-text: #f5c2e7;
+    --read-opacity: 0.75;
     --hairline: rgba(205, 214, 244, 0.08);
     --shadow: 0 6px 24px rgba(0, 0, 0, 0.45);
     color-scheme: dark;
@@ -808,7 +811,7 @@ a:hover { text-decoration: underline; }
   font-size: 11px;
   text-transform: uppercase;
   letter-spacing: 0.08em;
-  color: var(--overlay);
+  color: var(--subtext);
   padding: 4px 16px;
 }
 
@@ -873,7 +876,7 @@ a:hover { text-decoration: underline; }
 }
 
 .sidebar .feed .error-mark {
-  color: var(--overlay);
+  color: var(--subtext);
   font-size: 12px;
   margin-left: -2px;
   position: relative;
@@ -1034,7 +1037,7 @@ a:hover { text-decoration: underline; }
 }
 
 .stats-summary-note {
-  color: var(--overlay);
+  color: var(--subtext);
   font-size: 12px;
 }
 
@@ -1197,7 +1200,7 @@ a:hover { text-decoration: underline; }
   min-height: 40px;
   border-bottom: 1px solid var(--hairline);
   background: var(--base);
-  color: var(--overlay);
+  color: var(--subtext);
   font-size: 11px;
   letter-spacing: 0.06em;
   text-transform: uppercase;
@@ -1260,7 +1263,7 @@ a:hover { text-decoration: underline; }
 
 .stats-feed-url {
   margin-top: 2px;
-  color: var(--overlay);
+  color: var(--subtext);
   font-size: 11px;
 }
 
@@ -1403,7 +1406,7 @@ a:hover { text-decoration: underline; }
   .stats-value::before {
     display: block;
     margin-bottom: 2px;
-    color: var(--overlay);
+    color: var(--subtext);
     content: attr(data-label);
     font-size: 10px;
     letter-spacing: 0.06em;
@@ -1519,7 +1522,7 @@ a:hover { text-decoration: underline; }
   font-family: inherit;
 }
 .tag-input-field::placeholder {
-  color: var(--overlay);
+  color: var(--subtext);
 }
 .tag-suggestions {
   background: var(--surface);
@@ -1900,7 +1903,13 @@ a:hover { text-decoration: underline; }
 }
 
 .river-item .source { font-weight: 500; }
-.river-item .time { color: var(--overlay); }
+.river-item .time { color: var(--subtext); }
+
+.river-item .starred-mark {
+  display: inline-flex;
+  align-self: center;
+  color: var(--accent);
+}
 
 .river-item .title {
   font-size: 15px;
@@ -1916,7 +1925,7 @@ a:hover { text-decoration: underline; }
 }
 
 .river-item.read .body {
-  opacity: 0.75;
+  opacity: var(--read-opacity);
 }
 
 /* High contrast (pushed Catppuccin) — light default */
@@ -2749,8 +2758,16 @@ a:hover { text-decoration: underline; }
   font-size: 11px;
   text-transform: uppercase;
   letter-spacing: 0.08em;
-  color: var(--overlay);
+  color: var(--subtext);
   padding: 6px 16px 2px;
+}
+
+.palette .no-results {
+  margin: 0;
+  padding: 16px;
+  color: var(--subtext);
+  font-size: 14px;
+  overflow-wrap: anywhere;
 }
 
 .palette .row {
@@ -2770,7 +2787,7 @@ a:hover { text-decoration: underline; }
 
 .palette .row .meta {
   font-size: 11px;
-  color: var(--overlay);
+  color: var(--subtext);
   margin-top: 2px;
 }
 
