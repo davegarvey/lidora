@@ -163,6 +163,25 @@ describe('reading view article body', () => {
     dispose = render(() => <ReadingView />, document.body);
   });
 
+  it('offers feed feedback from one menu in the desktop chrome and one in the mobile bar', () => {
+    for (const bar of ['.reading-chrome', '.reading-bottom-bar']) {
+      const button = document.querySelector<HTMLButtonElement>(`${bar} button[aria-label="More actions"]`)!;
+      const dialog = document.querySelector<HTMLDialogElement>(`${bar} dialog`)!;
+      dialog.showModal = () => { dialog.open = true; };
+      dialog.close = () => { dialog.open = false; dialog.dispatchEvent(new Event('close')); };
+      button.click();
+      expect(button.getAttribute('aria-expanded')).toBe('true');
+      const [more, less] = dialog.querySelectorAll<HTMLButtonElement>('button');
+      expect(more.textContent).toContain('More from');
+      expect(more.getAttribute('aria-pressed')).toBe('false');
+      expect(less.textContent).toContain('Less from');
+      less.click();
+      expect(contextRef.value?.setFeedRankingFeedback).toHaveBeenLastCalledWith('f1', 'less');
+      expect(button.getAttribute('aria-expanded')).toBe('false');
+    }
+    expect(document.querySelectorAll('.ranking-feedback')).toHaveLength(0);
+  });
+
   it('renders the body through the sanitiser', async () => {
     await vi.waitFor(() => expect(document.querySelector('.reading-content figure')).not.toBeNull());
     const img = document.querySelector('.reading-content figure img')!;

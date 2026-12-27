@@ -19,16 +19,16 @@ The app SHALL offer Unread and All modes, defaulting to All when no active prefe
 - **AND** disabling Starred SHALL restore the remembered Unread / All mode
 
 ### Requirement: List header filter control
-The control SHALL be a single icon toggle (Lucide `CircleDot`) in the article list header beside Starred, on desktop and mobile. Pressed SHALL mean Unread; unpressed SHALL mean All. It SHALL NOT appear in the sidebar chips, the mobile sidebar drawer, the collapsed desktop rail or the mobile top bar. While Starred is active the toggle SHALL be disabled and not highlighted. The toggle SHALL have an accessible name, expose its pressed state and support keyboard and touch activation.
+The control SHALL be a single icon toggle (Lucide `CircleDot`) beside Starred: in the article list header on desktop, and in the bottom bar with a visible label on mobile. Pressed SHALL mean Unread; unpressed SHALL mean All. The toggle SHALL have an accessible name, expose its pressed state and support keyboard and touch activation.
 
 #### Scenario: Browse the article list
 - **WHEN** the article list is visible on desktop or mobile
-- **THEN** the Unread toggle SHALL appear in the article list header
-- **AND** it SHALL NOT appear among the sidebar tag chips
+- **THEN** the Unread toggle SHALL appear in the article list header on desktop or the bottom bar on mobile
+- **AND** it SHALL NOT appear among the sidebar tag chips, in the mobile sidebar drawer or in the collapsed desktop rail
 
 #### Scenario: Starred active
 - **WHEN** Starred is active
-- **THEN** the Unread toggle SHALL be disabled and SHALL retain the remembered mode for when Starred is disabled
+- **THEN** the Unread toggle SHALL be disabled and not highlighted, and SHALL retain the remembered mode for when Starred is disabled
 
 ### Requirement: Stable reading transitions
 Opening an unread article SHALL retain that article's row and position while it is the current reading item, even after it is marked read or the list reloads. In Unread mode, moving to another article or returning to the list SHALL release the retained row and exclude it if read. Navigation SHALL use the same ordered eligible articles as the visible list, rather than unfiltered indices.

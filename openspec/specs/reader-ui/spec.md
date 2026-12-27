@@ -64,18 +64,6 @@ After a user subscribes to a feed, the items SHALL appear in the river as soon a
 - **AND** the feed SHALL display its error state in the sidebar
 - **AND** the river SHALL show the appropriate empty state (feed has no items and fetch failed)
 
-### Requirement: River respects fixed TopBar on mobile
-On mobile viewports the river SHALL offset its content below the fixed TopBar so that feed items are not obscured by the navigation bar.
-
-#### Scenario: River content is below the TopBar on mobile
-- **WHEN** the viewport is 768px or narrower
-- **THEN** the river has padding at the top equal to the TopBar height (40px on non-touch devices, 44px on touch devices)
-- **AND** the first feed item is fully visible below the TopBar without scrolling
-
-#### Scenario: Desktop layout is unaffected
-- **WHEN** the viewport is wider than 768px
-- **THEN** the river has no padding-top for the TopBar
-
 ### Requirement: Implicit mark-as-read on open and on scroll
 Opening an item SHALL mark it read immediately. The scroll-past auto-mark-read behavior is removed: scrolling an item out of the river viewport SHALL NOT change its `read` state.
 
@@ -85,12 +73,12 @@ Opening an item SHALL mark it read immediately. The scroll-past auto-mark-read b
 
 ### Requirement: Mobile reading chrome SHALL use a bottom action bar
 
-On mobile viewports (≤768px), reading view SHALL display a fixed bottom action bar containing, in order: prev (far left), star and open (central cluster), next (far right). The prev/next buttons SHALL use the same `hasPrev`/`hasNext` boundary logic as before — disabled/ghosted at first/last item and hidden when only one item exists. The top chrome SHALL NOT display prev/next chevrons on mobile.
+On mobile viewports (≤768px), reading view SHALL display a fixed bottom action bar containing, in order: back, star, open original, more, prev and next, as adjoining buttons of equal width with 24px icons, each at least 56px high and 50px wide. More SHALL hold the feed's More and Less preferences. The top chrome SHALL NOT be shown on mobile.
 
 #### Scenario: Bottom bar shows on mobile
 
 - **WHEN** the user opens an article in reading view on a viewport ≤768px
-- **THEN** a fixed bottom bar is visible with prev (far left), star, open, and next (far right) buttons
+- **THEN** a fixed bottom bar is visible with back, star, open, more, prev and next buttons
 
 #### Scenario: Bottom bar not shown on desktop
 
@@ -119,7 +107,7 @@ On mobile viewports (≤768px), reading view SHALL display a fixed bottom action
 
 ### Requirement: Back CTA remains in the top-left chrome
 
-Reading view SHALL keep a back button as the leftmost element of the top chrome when the app uses the single-column reading flow and the article list is not visible. When the three-pane desktop reading workspace is visible, reading view SHALL NOT show a back CTA; the user can select another article from the adjacent list. No separate close-article CTA SHALL be shown while the three-pane workspace is visible.
+Reading view SHALL show a back button whenever the article list is not visible: first in the bottom bar on mobile, and leftmost in the top chrome otherwise. When the three-pane desktop reading workspace is visible, reading view SHALL NOT show a back CTA; the user can select another article from the adjacent list. No separate close-article CTA SHALL be shown while the three-pane workspace is visible.
 
 #### Scenario: Desktop focus mode keeps both navigation controls
 - **WHEN** the workspace is in desktop focus mode
@@ -127,7 +115,7 @@ Reading view SHALL keep a back button as the leftmost element of the top chrome 
 
 #### Scenario: Back button in top chrome
 - **WHEN** the user is in the single-column mobile reading flow
-- **THEN** a back button is displayed at the top-left of the reading chrome
+- **THEN** a back button is displayed at the left of the bottom bar
 
 #### Scenario: Back returns to the river
 - **WHEN** the user activates the back button in the mobile reading flow
@@ -285,3 +273,51 @@ When a feed request receives HTTP 410, the reader SHALL mark the feed as removed
 - **WHEN** the user changes the URL of a feed marked removed
 - **THEN** the removed state SHALL clear
 - **AND** refresh SHALL resume for the new URL
+
+### Requirement: Mobile bottom bar
+
+On viewports 768px wide or narrower, the list, stats and settings views SHALL show one fixed bottom bar and no fixed top bar. In the list view it SHALL hold, in order, Feeds, Unread, Starred, Search and More, each with a 24px icon and a visible text label. More SHALL open a menu holding article order, refresh, add feed, stats and settings. The bar SHALL NOT be shown on wider viewports.
+
+#### Scenario: Targets fit a finger
+- **WHEN** the bar is shown on a viewport at least 320px wide
+- **THEN** its buttons SHALL be equal in width, adjoin one another and be at least 56px high and 60px wide
+
+#### Scenario: No feeds
+- **WHEN** the reader has no feeds
+- **THEN** the bar SHALL omit Unread and Starred
+
+#### Scenario: Return from stats or settings
+- **WHEN** stats or settings is shown
+- **THEN** an Articles button SHALL replace Unread and Starred
+- **AND** pressing it SHALL return to the list
+
+#### Scenario: Filter from the bar
+- **WHEN** the reader taps Unread or Starred, at any scroll position
+- **THEN** the filter SHALL change in one tap
+- **AND** the button SHALL show and expose its pressed state
+
+#### Scenario: Content stays clear of the bar
+- **WHEN** the reader scrolls to the end of the list, stats or settings
+- **THEN** the last content SHALL be fully visible above the bar
+
+#### Scenario: Wide touch screen
+- **WHEN** a touch device is wider than 768px
+- **THEN** no space SHALL be reserved for the bar
+- **AND** the list and sidebar SHALL start at the top edge and fill the height of the viewport
+
+### Requirement: Action menus
+
+Menus opened from a More button SHALL list actions by name in a modal dialog that closes on selection, on Escape and on a press outside it, and returns focus to the button. The menu SHALL appear beside its button on desktop and as a bottom sheet with rows at least 52px high on mobile. Reading shortcuts SHALL NOT act while a menu is open.
+
+#### Scenario: Dismiss a menu with Escape
+- **WHEN** a menu is open over an article and the reader presses Escape
+- **THEN** the menu SHALL close
+- **AND** the article SHALL stay open
+
+### Requirement: Previous and next follow the open article
+
+Previous and next, by button, margin chevron, swipe or keyboard, SHALL be relative to the open article's position in the list. Pointer movement and list focus SHALL NOT change or disable them while the article is in the list.
+
+#### Scenario: Pointer leaves the list
+- **WHEN** the reader opens an article and the pointer then leaves the article list
+- **THEN** previous and next SHALL stay available and open the neighbours of the open article

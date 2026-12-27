@@ -10,11 +10,11 @@ Reading view SHALL display ◀ and ▶ chevrons in the left and right margin gut
 
 #### Scenario: Reader gutter hit zones
 - **WHEN** the desktop reader shows navigation chevrons
-- **THEN** the margin strip from the reader pane's edge to the content edge SHALL act as the click/tap hit zone. Hit zones SHALL NOT extend beyond the reader pane or intercept input to adjacent panes such as the sidebar or article list.
+- **THEN** the margin strip from the reader pane's edge to the content edge SHALL act as the click/tap hit zone. Hit zones SHALL NOT extend beyond the reader pane or intercept input to adjacent panes such as the sidebar or article list, and article text SHALL NOT run beneath them.
 
 #### Scenario: Chevrons appear in margins when prev/next articles exist
 - **WHEN** user opens an article in reading view and there are items on both sides in the filtered results
-- **THEN** ◀ and ▶ chevrons SHALL be visible at low opacity (~15%) in the left and right margin gutters, vertically centered
+- **THEN** ◀ and ▶ chevrons SHALL be visible as 28px icons at reduced opacity (~60%) in the left and right margin gutters, vertically centered
 
 #### Scenario: Chevrons become fully opaque on hover
 - **WHEN** user moves cursor into the margin hit zone
@@ -41,19 +41,8 @@ Reading view SHALL display ◀ and ▶ chevrons in the left and right margin gut
 - **WHEN** user clicks or hovers anywhere in the sidebar or article list
 - **THEN** the input SHALL reach that pane and SHALL NOT trigger chevron navigation
 
-### Requirement: Mobile chevron navigation
-Reading view SHALL display ◀ and ▶ chevrons in the sticky chrome on mobile/touch viewports when there are prev/next articles available. Chevrons SHALL be placed between the back arrow and the action buttons. Chevrons SHALL be ghosted at boundaries.
-
-#### Scenario: Chevrons appear in chrome on mobile
-- **WHEN** user opens an article in reading view on a narrow viewport and there are items on both sides
-- **THEN** ◀ and ▶ chevrons SHALL appear in the sticky chrome between the back arrow and action buttons
-
-#### Scenario: Ghosted at boundaries on mobile
-- **WHEN** user is at the first or last item on mobile
-- **THEN** the corresponding chevron SHALL appear ghosted (non-interactive)
-
 ### Requirement: Chrome simplification
-The sticky reading chrome SHALL display only a back arrow (no text) where applicable, the chrome title within a flex spacer, and action buttons that act on the open article or reading layout (focus mode, ranking feedback, star, open original). It SHALL NOT display a keyboard-shortcuts button, library activity or pending list actions. Feed name and relative time SHALL NOT appear in the chrome.
+The sticky reading chrome SHALL display only a back arrow (no text) where applicable, the chrome title within a flex spacer, and action buttons that act on the open article or reading layout (focus mode, star, open original, and a More menu holding ranking feedback), as 36px buttons with 20px icons. It SHALL NOT display a keyboard-shortcuts button, library activity or pending list actions. Feed name and relative time SHALL NOT appear in the chrome.
 
 #### Scenario: Chrome shows back arrow only (no "All" text)
 - **WHEN** user is in reading view

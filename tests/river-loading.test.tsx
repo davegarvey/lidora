@@ -236,7 +236,7 @@ describe('River loading vs empty state', () => {
     expect(document.body.textContent).not.toContain('A quiet place to read the web');
   });
 
-  it('exposes feed-scoped thumb feedback beside the article actions', () => {
+  it('keeps only read and star beside each article', () => {
     const m = createRoot((d) => {
       disposeCtx = d;
       return makeCtx();
@@ -247,16 +247,11 @@ describe('River loading vs empty state', () => {
     m.setItems([
       { id: 'f1::a', feedId: 'f1', guid: 'a', title: 'First article', publishedAt: 1, read: false, starred: false } as unknown as Item,
     ]);
-    const feedback = vi.spyOn(m.ctx, 'setFeedRankingFeedback');
 
     dispose = render(() => <River />, document.body);
 
-    const more = document.querySelector<HTMLButtonElement>('button[aria-label="More from Example feed"]');
-    const less = document.querySelector<HTMLButtonElement>('button[aria-label="Less from Example feed"]');
-    expect(more?.getAttribute('aria-pressed')).toBe('false');
-    expect(less?.getAttribute('aria-pressed')).toBe('false');
-    more?.click();
-    expect(feedback).toHaveBeenCalledWith('f1', 'more');
+    const labels = [...document.querySelectorAll('.river-item .actions button')].map((button) => button.getAttribute('aria-label'));
+    expect(labels).toEqual(['Mark read', 'Star']);
   });
 
   it('shows the filtered empty state when feeds exist but no items match', () => {

@@ -75,13 +75,13 @@ export function SettingsView() {
             <header class="settings-header">
               <Show when={narrow()}>
                 <button type="button" class="settings-back" title="Close settings" aria-label="Close settings" onClick={() => ctx.closeSettings()}>
-                  <ChevronLeft size={16} />
+                  <ChevronLeft size={20} />
                 </button>
               </Show>
               <h1>Settings</h1>
               <Show when={!narrow()}>
                 <button type="button" class="settings-close" title="Close settings (Esc)" aria-label="Close settings" onClick={() => ctx.closeSettings()}>
-                  <X size={16} />
+                  <X size={20} />
                 </button>
               </Show>
             </header>

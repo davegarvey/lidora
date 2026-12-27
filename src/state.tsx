@@ -318,10 +318,8 @@ export const AppProvider: ParentComponent = (props) => {
     const river = document.querySelector<HTMLElement>('.river');
     if (!river || document.visibilityState === 'hidden' || river.getBoundingClientRect().height === 0) return;
     const header = river.querySelector<HTMLElement>('.river-header');
-    const topbar = document.querySelector<HTMLElement>('.topbar');
-    const topbarBottom = topbar && getComputedStyle(topbar).display !== 'none' ? topbar.getBoundingClientRect().bottom : 0;
     const headerBottom = header && getComputedStyle(header).position === 'sticky' ? header.getBoundingClientRect().bottom : 0;
-    const viewportTop = Math.max(river.getBoundingClientRect().top, topbarBottom, headerBottom);
+    const viewportTop = Math.max(river.getBoundingClientRect().top, headerBottom);
     const rows = [...river.querySelectorAll<HTMLElement>('[data-item-id]')].map((row) => ({ id: row.dataset.itemId ?? '', bottom: row.getBoundingClientRect().bottom }));
     const { count, remaining } = countAbove(unseenArrivals, rows, viewportTop, river.scrollTop);
     unseenArrivals = remaining;
@@ -567,11 +565,9 @@ export const AppProvider: ParentComponent = (props) => {
         const river = document.querySelector<HTMLElement>('.river');
         const visibleRows = [...(river?.querySelectorAll<HTMLElement>('[data-item-id]') ?? [])];
         const riverBounds = river?.getBoundingClientRect();
-        const topbar = document.querySelector<HTMLElement>('.topbar');
-        const topbarBottom = topbar && getComputedStyle(topbar).display !== 'none' ? topbar.getBoundingClientRect().bottom : 0;
         const selection = JSON.stringify([scope, tags]);
         const selectionChanged = publishedSelection !== null && publishedSelection !== selection;
-        const riverTop = riverBounds ? Math.max(riverBounds.top, topbarBottom) : topbarBottom;
+        const riverTop = riverBounds?.top ?? 0;
         const anchor = visibleRows.find((row) => row.getBoundingClientRect().bottom > riverTop);
         const anchorId = anchor?.dataset.itemId;
         const anchorOffset = anchor ? anchor.getBoundingClientRect().top - riverTop : null;
@@ -646,12 +642,10 @@ export const AppProvider: ParentComponent = (props) => {
                 if ((!restoreAnchorId && !restoreFocusId) || document.visibilityState === 'hidden') return;
                 const nextRiver = document.querySelector<HTMLElement>('.river');
                 const nextAnchor = [...(nextRiver?.querySelectorAll<HTMLElement>('[data-item-id]') ?? [])].find((row) => row.dataset.itemId === restoreAnchorId);
-                const nextTopbar = document.querySelector<HTMLElement>('.topbar');
-                const nextTopbarBottom = nextTopbar && getComputedStyle(nextTopbar).display !== 'none' ? nextTopbar.getBoundingClientRect().bottom : 0;
                 if (restoreFocusId && focusedRow) [...(nextRiver?.querySelectorAll<HTMLElement>('[data-item-id]') ?? [])].find((row) => row.dataset.itemId === restoreFocusId)?.querySelectorAll<HTMLElement>('button')[Math.max(0, focusedControl)]?.focus({ preventScroll: true });
                 if (restoreFocusId) setState({ focusedIndex: result.items.findIndex((item) => item.id === restoreFocusId) });
                 if (nextRiver && nextAnchor && restoreOffset !== null) ignoreScrollInputUntil = Date.now() + 150;
-                if (nextRiver && nextAnchor && restoreOffset !== null) nextRiver.scrollTo({ top: nextRiver.scrollTop + nextAnchor.getBoundingClientRect().top - Math.max(nextRiver.getBoundingClientRect().top, nextTopbarBottom) - restoreOffset, behavior: 'instant' as ScrollBehavior });
+                if (nextRiver && nextAnchor && restoreOffset !== null) nextRiver.scrollTo({ top: nextRiver.scrollTop + nextAnchor.getBoundingClientRect().top - nextRiver.getBoundingClientRect().top - restoreOffset, behavior: 'instant' as ScrollBehavior });
               };
               const onFrameVisibility = () => { if (document.visibilityState === 'hidden') finish(); };
               const frameFallback = setTimeout(finish, 1000);

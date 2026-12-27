@@ -4,7 +4,7 @@ import { refreshTargetForSelection } from '../feeds/scope';
 import type { Item } from '../db/types';
 import { getDbStatus, onDbStatusChange } from '../db/open';
 import { relativeTime } from '../util/time';
-import { Star, CircleCheck, ThumbsDown, ThumbsUp, Plus, Sparkles, FileUp } from 'lucide-solid';
+import { Star, CircleCheck, Plus, Sparkles, FileUp } from 'lucide-solid';
 import { CircleIcon, CircleCheckIcon } from './Icons';
 import { RiverHeader } from './RiverHeader';
 import { riverListState, sameRiverListState, type RiverListState } from './river-state';
@@ -251,32 +251,6 @@ export function River() {
                 </div>
                 <div class="actions">
                   <button
-                    class="action-btn ranking-feedback"
-                    title={`More from ${ctx.feedMap().get(item.feedId)?.title ?? 'this feed'}`}
-                    onPointerDown={(e) => e.stopPropagation()}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      void ctx.setFeedRankingFeedback(item.feedId, 'more');
-                    }}
-                    aria-label={`More from ${ctx.feedMap().get(item.feedId)?.title ?? 'this feed'}`}
-                    aria-pressed={ctx.settings().feedRankingFeedback?.[item.feedId] === 'more'}
-                  >
-                    <ThumbsUp size={16} />
-                  </button>
-                  <button
-                    class="action-btn ranking-feedback"
-                    title={`Less from ${ctx.feedMap().get(item.feedId)?.title ?? 'this feed'}`}
-                    onPointerDown={(e) => e.stopPropagation()}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      void ctx.setFeedRankingFeedback(item.feedId, 'less');
-                    }}
-                    aria-label={`Less from ${ctx.feedMap().get(item.feedId)?.title ?? 'this feed'}`}
-                    aria-pressed={ctx.settings().feedRankingFeedback?.[item.feedId] === 'less'}
-                  >
-                    <ThumbsDown size={16} />
-                  </button>
-                  <button
                     class="action-btn read-toggle"
                     title={item.read ? 'Mark unread' : 'Mark read'}
                     onPointerDown={(e) => e.stopPropagation()}
@@ -299,7 +273,7 @@ export function River() {
                     }}
                     aria-label={item.starred ? 'Unstar' : 'Star'}
                   >
-                    <Star size={16} fill={item.starred ? 'currentColor' : 'none'} />
+                    <Star size={20} fill={item.starred ? 'currentColor' : 'none'} />
                   </button>
                 </div>
               </article>
@@ -383,6 +357,7 @@ function EmptyState() {
     return (
       <div class="empty-state welcome">
         <div class="welcome-intro">
+          <a class="wordmark mobile-only" href="/" title="Lidora">lidora</a>
           <h1 class="welcome-title">A quiet place to read the web</h1>
           <p class="welcome-copy">Follow any site with a feed and read its new posts in one place. Your subscriptions stay in this browser; no account needed.</p>
         </div>

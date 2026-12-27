@@ -17,7 +17,7 @@ export function FocusModeToggle() {
         void ctx.saveSettingsPatch({ focusMode });
       }}
     >
-      <Focus size={16} />
+      <Focus size={20} />
     </button>
   );
 }
