@@ -258,7 +258,7 @@ When the preference is `Go to top` and an automatic publication leaves added art
 - **AND** the go-to-top action SHALL be available in the list header
 
 ### Requirement: Explicit actions leave the list in a predictable position
-Explicit refresh SHALL keep the list at the top when it is already there, and SHALL otherwise preserve the visible article anchor, falling back to the nearest surviving neighbour. A new feed or tag selection SHALL show its list from the top.
+Explicit refresh SHALL keep the list at the top when it is already there, and SHALL otherwise preserve the visible article anchor, falling back to the nearest surviving neighbour. A new feed or tag selection, or a change to the Unread filter, the Starred filter or the article order, SHALL show the list from the top.
 
 #### Scenario: Explicit refresh from the top finds new articles
 - **WHEN** an explicit refresh completes while the list is at the top
@@ -267,6 +267,10 @@ Explicit refresh SHALL keep the list at the top when it is already there, and SH
 #### Scenario: Feed or tag selection changes after scrolling
 - **WHEN** the user scrolls the list and then selects another feed, tag or `all`
 - **THEN** the new list SHALL be shown from the top without smooth scrolling
+
+#### Scenario: Filter or order changes after scrolling
+- **WHEN** the user scrolls the list and then turns the Unread or Starred filter on or off, or switches between newest first and For you
+- **THEN** the resulting list SHALL be shown from the top without smooth scrolling
 
 ### Requirement: Long lists redraw only what changed
 When a reload returns an article whose presented content is unchanged, the client SHALL keep its existing row. Browsers that support scroll anchoring SHALL skip layout and painting of rows away from the viewport. Neither behaviour SHALL alter the article shown on return from reading, the reader's scroll position or the position of the keyboard selection.

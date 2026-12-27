@@ -171,6 +171,16 @@ describe('library update reconciliation', () => {
       expect(river.scrollTop).not.toBe(0);
     });
 
+    it.each([
+      ['Unread is turned on', () => ctx.setReadMode('unread')],
+      ['Starred is turned on', () => ctx.toggleStarFilter()],
+      ['the article order changes', () => ctx.setArticleOrder('for-you')],
+    ])('shows the list from the top when %s', async (_name, change) => {
+      river.scrollTop = 50;
+      await change();
+      await vi.waitFor(() => expect(river.scrollTop).toBe(0));
+    });
+
     it('shows a newly selected feed from the top', async () => {
       river.scrollTop = 50;
       ctx.setRiverScope('feed');

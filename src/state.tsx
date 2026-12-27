@@ -570,7 +570,7 @@ export const AppProvider: ParentComponent = (props) => {
         const river = document.querySelector<HTMLElement>('.river');
         const visibleRows = [...(river?.querySelectorAll<HTMLElement>('[data-item-id]') ?? [])];
         const riverBounds = river?.getBoundingClientRect();
-        const selection = JSON.stringify([scope, tags]);
+        const selection = JSON.stringify([scope, tags, mode, starred, articleOrder]);
         const selectionChanged = publishedSelection !== null && publishedSelection !== selection;
         const riverTop = riverBounds?.top ?? 0;
         const anchor = visibleRows.find((row) => row.getBoundingClientRect().bottom > riverTop);
