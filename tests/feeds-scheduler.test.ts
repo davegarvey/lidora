@@ -1130,6 +1130,29 @@ describe('catch-up on arrival', () => {
     expect(callback).toHaveBeenCalledTimes(2);
   });
 
+  it('spaces out reconciles that are expensive', async () => {
+    const { refreshStaleFeeds, setRefreshScopeProvider, setOnRefresh } = await import('../src/feeds/scheduler');
+    const { markActive } = await import('../src/util/idle');
+    await seedDue(Array.from({ length: 48 }, (_, index) => `costly-${index}`));
+    markActive();
+    setRefreshScopeProvider(() => ({ riverScope: null, activeTags: [] }));
+    const spans: Array<{ start: number; end: number }> = [];
+    setOnRefresh(async () => {
+      const start = Date.now();
+      await new Promise((resolve) => setTimeout(resolve, 400));
+      spans.push({ start, end: Date.now() });
+    });
+    globalThis.fetch = (async () => {
+      await new Promise((resolve) => setTimeout(resolve, 320));
+      return new Response(rssWithItems(['one']), { status: 200 });
+    }) as unknown as typeof globalThis.fetch;
+
+    await refreshStaleFeeds({ catchUp: true });
+
+    expect(spans.length).toBeGreaterThanOrEqual(3);
+    expect(spans[1].start - spans[0].end).toBeGreaterThanOrEqual(1_500);
+  }, 15_000);
+
   it('leaves feeds untouched while the browser is offline', async () => {
     const { refreshStaleFeeds } = await import('../src/feeds/scheduler');
     await seedDue(['offline-feed']);

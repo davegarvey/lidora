@@ -26,6 +26,7 @@ const QUIET_FAILURE_WINDOW_MS = 24 * 60 * 60 * 1000;
 const TRANSIENT_FAILURE_STATUSES = new Set([0, 408, 419, 425, 429]);
 const FEED_JITTER_WINDOW_MS = 15 * 60 * 1000;
 const PROGRESS_RECONCILE_MS = 1000;
+const PROGRESS_RECONCILE_COST_FACTOR = 4;
 const UNREACHABLE_STATUS = 0;
 
 const [inFlight, setInFlight] = createSignal(0);
@@ -166,15 +167,18 @@ async function runPrioritisedRefresh(
   const earlyRiverKeys = new Set<string>();
   let reconciledArticleCount = storedArticleCount;
   let reconciledAt = cycleStartedAt;
+  let reconcileGapMs = PROGRESS_RECONCILE_MS;
   let progressTimer: ReturnType<typeof setTimeout> | null = null;
   let progressReconcile: Promise<void> | null = null;
   const reconcile = async () => {
     if (!onRefresh || isIdle()) return;
     reconciledArticleCount = storedArticleCount;
+    const startedAt = Date.now();
     try {
       await onRefresh();
     } finally {
       reconciledAt = Date.now();
+      reconcileGapMs = Math.max(PROGRESS_RECONCILE_MS, (reconciledAt - startedAt) * PROGRESS_RECONCILE_COST_FACTOR);
     }
   };
   const scheduleProgress = () => {
@@ -186,7 +190,7 @@ async function runPrioritisedRefresh(
         progressReconcile = null;
         scheduleProgress();
       });
-    }, Math.max(0, reconciledAt + PROGRESS_RECONCILE_MS - Date.now()));
+    }, Math.max(0, reconciledAt + reconcileGapMs - Date.now()));
   };
   const currentTiers = () => {
     const selection = provider();

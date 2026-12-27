@@ -16,7 +16,7 @@ Becoming visible records activity without firing the idle catch-up, because the 
 
 ### Reconcile about once a second during a cycle
 
-`2026-12-19-prioritise-river-refresh` declined per-feed reconciliation on cost grounds and left throttled reconciliation open. A timer now runs one if new articles have been stored since the last, no sooner than one second after the last one finished. A slow reconcile therefore lowers its own frequency. Cycles that store nothing add no reconciles. It is a timer rather than a check after each feed because a cycle may be waiting on a single slow feed.
+`2026-12-19-prioritise-river-refresh` declined per-feed reconciliation on cost grounds and left throttled reconciliation open. A timer now runs one if new articles have been stored since the last, no sooner than one second after the last one finished. The gap grows to four times the duration of the last reconcile, so on a slow device with a large library, where one can take over a second, reconciling uses at most about a fifth of the cycle. Cycles that store nothing add no reconciles. It is a timer rather than a check after each feed because a cycle may be waiting on a single slow feed.
 
 ### Overlapping arrival refreshes
 
