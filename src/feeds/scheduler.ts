@@ -11,6 +11,7 @@ import {
   MAX_LEARNED_INTERVAL_MS,
   ERROR_RETRY_FLOOR_MS,
   ERROR_RETRY_MAX_MS,
+  UNREACHABLE_RETRY_FLOOR_MS,
 } from '../db/types';
 import { isIdle } from '../util/idle';
 import { ensureFeedStats, getFeedStats } from '../db/stats';
@@ -24,11 +25,17 @@ const RATE_LIMIT_STATUSES = new Set([419, 429]);
 const QUIET_FAILURE_WINDOW_MS = 24 * 60 * 60 * 1000;
 const TRANSIENT_FAILURE_STATUSES = new Set([0, 408, 419, 425, 429]);
 const FEED_JITTER_WINDOW_MS = 15 * 60 * 1000;
+const PROGRESS_RECONCILE_MS = 1000;
+const PROGRESS_RECONCILE_COST_FACTOR = 4;
+const UNREACHABLE_STATUS = 0;
+export const COVERED_RECHECK_MS = 60 * 60 * 1000;
 
 const [inFlight, setInFlight] = createSignal(0);
 const [feedErrors, setFeedErrors] = createSignal<Record<string, string>>({});
 const [fetchingFeeds, setFetchingFeeds] = createSignal<Set<string>>(new Set());
 const feedRefreshes = new Map<string, Promise<void>>();
+const refreshStartedAt = new Map<string, number>();
+let storedArticleCount = 0;
 
 let tickTimer: ReturnType<typeof setInterval> | null = null;
 let dueTimer: ReturnType<typeof setTimeout> | null = null;
@@ -75,7 +82,7 @@ async function runScheduledTick(): Promise<void> {
 export function startScheduler(): void {
   if (tickTimer) return;
   schedulerEpoch = Date.now();
-  void refreshStaleFeeds();
+  void refreshStaleFeeds({ catchUp: true });
   tickTimer = setInterval(() => {
     void runScheduledTick();
   }, TICK_MS);
@@ -101,12 +108,16 @@ export interface RefreshOptions {
   forceAll?: boolean;
   target?: RefreshTarget;
   ignoreRetry?: boolean;
+  /** The reader has just arrived: fetch every due feed now, without jitter. */
+  catchUp?: boolean;
 }
 
 export async function refreshStaleFeeds(options: RefreshOptions = {}): Promise<void> {
   const forceAll = options.forceAll ?? false;
   const target = options.target;
   const ignoreRetry = options.ignoreRetry ?? false;
+  const catchUp = options.catchUp ?? false;
+  if (!forceAll && navigator.onLine === false) return;
   const feeds = await listFeeds();
   const now = Date.now();
   const stale = feeds.filter((f) => {
@@ -115,8 +126,8 @@ export async function refreshStaleFeeds(options: RefreshOptions = {}): Promise<v
     if (target !== undefined && !target.has(f.id)) return false;
     if (f.refreshError && f.refreshError.retryAt > now && !(ignoreRetry && !RATE_LIMIT_STATUSES.has(f.refreshError.lastStatus ?? 0))) return false;
     if (forceAll) return true;
-    if (f.lastFetched != null && isServerCovered(f.id, now)) return false;
-    return scheduledFeedDueAt(f, schedulerEpoch, now) <= now;
+    if (f.lastFetched != null && isServerCovered(f.id, now)) return catchUp && now - f.lastFetched > COVERED_RECHECK_MS;
+    return (catchUp ? feedCadenceAt(f, now) : scheduledFeedDueAt(f, schedulerEpoch, now)) <= now;
   });
   await runRefresh(stale, { reload: !forceAll, prioritise: target === undefined && !forceAll });
   void scheduleAutomaticRun();
@@ -151,9 +162,37 @@ async function runPrioritisedRefresh(
   provider: RefreshScopeProvider,
   reload: boolean,
 ): Promise<void> {
+  const cycleStartedAt = Date.now();
   const pending = [...feeds];
   const unfinished = new Set(feeds.map((feed) => feed.id));
   const earlyRiverKeys = new Set<string>();
+  let reconciledArticleCount = storedArticleCount;
+  let reconciledAt = cycleStartedAt;
+  let reconcileGapMs = PROGRESS_RECONCILE_MS;
+  let progressTimer: ReturnType<typeof setTimeout> | null = null;
+  let progressReconcile: Promise<void> | null = null;
+  const reconcile = async () => {
+    if (!onRefresh || isIdle()) return;
+    reconciledArticleCount = storedArticleCount;
+    const startedAt = Date.now();
+    try {
+      await onRefresh();
+    } finally {
+      reconciledAt = Date.now();
+      reconcileGapMs = Math.max(PROGRESS_RECONCILE_MS, (reconciledAt - startedAt) * PROGRESS_RECONCILE_COST_FACTOR);
+    }
+  };
+  const scheduleProgress = () => {
+    if (!reload || progressTimer || progressReconcile || unfinished.size === 0 || storedArticleCount === reconciledArticleCount) return;
+    progressTimer = setTimeout(() => {
+      progressTimer = null;
+      if (storedArticleCount === reconciledArticleCount) return;
+      progressReconcile = reconcile().catch(() => undefined).finally(() => {
+        progressReconcile = null;
+        scheduleProgress();
+      });
+    }, Math.max(0, reconciledAt + reconcileGapMs - Date.now()));
+  };
   const currentTiers = () => {
     const selection = provider();
     return refreshTiersForSelection(feeds, selection.riverScope, selection.activeTags);
@@ -170,19 +209,23 @@ async function runPrioritisedRefresh(
     while (pending.length > 0) {
       const feed = takeNext();
       if (!feed) return;
-      await refreshFeed(feed);
+      if ((refreshStartedAt.get(feed.id) ?? 0) < cycleStartedAt || feedRefreshes.has(feed.id)) await refreshFeed(feed);
       unfinished.delete(feed.id);
       const riverIds = [...currentTiers().river];
       if (reload && unfinished.size > 0 && riverIds.length > 0 && riverIds.every((id) => !unfinished.has(id))) {
         const key = riverIds.sort().join('\0');
         if (!earlyRiverKeys.has(key)) {
           earlyRiverKeys.add(key);
-          if (onRefresh && !isIdle()) await onRefresh();
+          await reconcile();
         }
       }
+      scheduleProgress();
     }
   });
   const settled = await Promise.allSettled(workers);
+  unfinished.clear();
+  if (progressTimer) clearTimeout(progressTimer);
+  await progressReconcile;
   const failure = settled.find((result): result is PromiseRejectedResult => result.status === 'rejected');
   if (failure) throw failure.reason;
 }
@@ -196,11 +239,15 @@ export function stableFeedJitter(feedId: string): number {
   return (hash >>> 0) % FEED_JITTER_WINDOW_MS;
 }
 
+function feedCadenceAt(feed: Feed, now: number): number {
+  if (feed.refreshError) return feed.refreshError.retryAt;
+  return feed.lastFetched == null ? now : feed.lastFetched + feed.learnedIntervalMs;
+}
+
 export function scheduledFeedDueAt(feed: Feed, startedAt: number | null, now = Date.now()): number {
   if (feed.lastFetched == null && !feed.refreshError) return now;
-  const cadenceAt = feed.refreshError
-    ? feed.refreshError.retryAt
-    : (feed.lastFetched ?? now) + feed.learnedIntervalMs;
+  const cadenceAt = feedCadenceAt(feed, now);
+  if (feed.refreshError?.lastStatus === UNREACHABLE_STATUS) return cadenceAt;
   const startupFloor = startedAt ?? cadenceAt;
   return Math.max(cadenceAt, startupFloor) + (startedAt === null ? 0 : stableFeedJitter(feed.id));
 }
@@ -240,12 +287,12 @@ async function mapConcurrent<T, R>(
   return results;
 }
 
-function nextRetryAt(status: number, retryAfterMs: number | undefined, attempts: number): number {
+function nextRetryAt(status: number, retryAfterMs: number | undefined, attempts: number, floorMs: number): number {
   const now = Date.now();
   if ((status === 429 || status === 419) && retryAfterMs !== undefined) {
     return now + Math.max(0, retryAfterMs);
   }
-  const backoff = Math.min(ERROR_RETRY_FLOOR_MS * 2 ** (attempts - 1), ERROR_RETRY_MAX_MS);
+  const backoff = Math.min(floorMs * 2 ** (attempts - 1), ERROR_RETRY_MAX_MS);
   return now + backoff;
 }
 
@@ -262,7 +309,7 @@ function sourceFields(status: FeedSourceStatus, now: number): Pick<Feed, 'source
   };
 }
 
-async function recordFeedError(feed: Feed, message: string, status: number, retryAfterMs?: number): Promise<void> {
+async function recordFeedError(feed: Feed, message: string, status: number, retryAfterMs?: number, retryFloorMs = ERROR_RETRY_FLOOR_MS): Promise<void> {
   if (isQuietFeedFailure(feed, status)) {
     clearFeedError(feed);
   } else {
@@ -275,7 +322,7 @@ async function recordFeedError(feed: Feed, message: string, status: number, retr
   }
   const attempts = (feed.refreshError?.attempts ?? 0) + 1;
   const refreshError: FeedRefreshError = {
-    retryAt: nextRetryAt(status, retryAfterMs, attempts),
+    retryAt: nextRetryAt(status, retryAfterMs, attempts, retryFloorMs),
     attempts,
     lastStatus: status,
     lastRetryAfter: retryAfterMs ?? null,
@@ -295,6 +342,7 @@ export function refreshFeed(feed: Feed): Promise<void> {
   const existing = feedRefreshes.get(feed.id);
   if (existing) return existing;
 
+  refreshStartedAt.set(feed.id, Date.now());
   const operation = refreshFeedOnce(feed);
   const tracked = operation.finally(() => {
     if (feedRefreshes.get(feed.id) === tracked) feedRefreshes.delete(feed.id);
@@ -343,7 +391,13 @@ async function refreshFeedOnce(feed: Feed): Promise<void> {
       }
     }
     if (result.kind === 'error') {
-      await recordFeedError(workingFeed, result.message, result.status, result.retryAfterMs);
+      await recordFeedError(
+        workingFeed,
+        result.message,
+        result.status,
+        result.retryAfterMs,
+        result.status === UNREACHABLE_STATUS ? UNREACHABLE_RETRY_FLOOR_MS : ERROR_RETRY_FLOOR_MS,
+      );
       return;
     }
     if (result.kind === 'not-modified') {
@@ -373,6 +427,7 @@ async function refreshFeedOnce(feed: Feed): Promise<void> {
     let newItemIds: string[] = [];
     if (items.length > 0) {
       newItemIds = await bulkUpsertItems(items);
+      storedArticleCount += newItemIds.length;
     }
     const lastItemPublishedAt = items.length
       ? Math.max(...items.map((i) => i.publishedAt))

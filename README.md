@@ -9,7 +9,7 @@ provides multi-device sync and AI agent integration.
 - **Local-only**: subscriptions, items, read/starred state, and lifetime reading statistics live in IndexedDB.
 - **Multi-device sync**: optional D1-backed sync via Cloudflare Workers (pairing-code based), including exact group read-once deduplication and approximate observed volume. You can delete your server-side sync data from Settings → Server data.
 - **Server-side polling**: on Workers, synced subscriptions are polled adaptively (every 30 minutes for active feeds, backing off up to 12 hours for quiet feeds), so items published while no device is open still arrive. Synced devices then leave the feeds the server is polling successfully to the server and pull its entries every 15 minutes while in use, rather than fetching each feed themselves.
-- **Refresh while in use**: automatic refreshes pause when the page is hidden or after 5 minutes without input, and catch up on the next interaction. Selected feed and tag scopes are fetched first, followed by other feeds matching the active tags, and the selected scope is reconciled before the remaining feeds finish.
+- **Refresh while in use**: automatic refreshes pause when the page is hidden or after 5 minutes without input. Opening the app, returning to it after a break or reconnecting refreshes every due feed at once, and new articles are offered as they arrive rather than after the slowest feed. Selected feed and tag scopes are fetched first, followed by other feeds matching the active tags, and the selected scope is reconciled before the remaining feeds finish.
 - **Quiet library updates**: one neutral header spinner covers fetching, processing and applying updates; refresh buttons and individual feed rows stay still. Background arrivals stay out of the current article order until you choose `Show N new` (or `Show updates`). Set **New articles** in Appearance to `Add` to apply them as they arrive while keeping your place, with an `N new above` action in the list header when they land above the viewport, or to `Go to top` to also return to them after three seconds without input; this preference is local to each device and defaults to `Wait`. Explicit refreshes and new filters still apply immediately.
 - **AI agent connector**: a remote MCP server with OAuth lets chat and coding agents read subscriptions, statistics and recent articles, and manage subscriptions, after one approval. An OpenAPI document describes the sync API for other tools.
 - **Portable**: export/import subscriptions as OPML, or create a full-library backup for recovery.
@@ -302,7 +302,8 @@ use it. Devices fetch these entries with `/sync/items` (or combined `/sync/bundl
 they do not already hold. The final page of `/sync/items` also lists the
 caller's feeds whose last poll succeeded and whose next poll is no more than
 an hour overdue; for 45 minutes after that report, a device does not refresh
-those feeds automatically, though manual refresh still fetches them. The full feed URL is stored in `POLL_DB`, including
+those feeds on its own schedule. Opening or returning to the app still fetches any
+last checked over an hour ago, and manual refresh fetches them all. The full feed URL is stored in `POLL_DB`, including
 any access token embedded in a private-feed URL. `/sync/items` returns entries
 only to accounts that currently subscribe to that exact URL. Enable polling
 only if you are comfortable storing those URLs and feed entries on the server.
