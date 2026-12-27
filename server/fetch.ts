@@ -475,7 +475,7 @@ function headerFreshnessMs(headers: Headers): number | undefined {
     const match = new RegExp(`(?:^|,)\\s*${name}\\s*=\\s*"?(\\d+)"?`, 'i').exec(cacheControl);
     return match ? Number(match[1]) * 1000 : undefined;
   };
-  const maxAge = directive('s-maxage') ?? directive('max-age');
+  const maxAge = directive('max-age');
   if (maxAge !== undefined) return maxAge;
   const expires = headers.get('Expires');
   if (!expires) return undefined;

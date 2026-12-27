@@ -215,7 +215,8 @@ export function createApp<E extends Env = AppEnv>(options: CreateAppOptions = {}
     if (retryAfter) headers.set('X-Lidora-Retry-After', retryAfter);
     const permanentRedirectUrl = upstreamRes.headers.get('X-Lidora-Permanent-Redirect');
     if (permanentRedirectUrl) headers.set('X-Lidora-Permanent-Redirect', permanentRedirectUrl);
-    return new Response(capBody(upstreamRes.body, FEED_MAX_BYTES), { status: 200, headers });
+    const body = feedResult.state === 'bypass' ? capBody(upstreamRes.body, FEED_MAX_BYTES) : upstreamRes.body;
+    return new Response(body, { status: 200, headers });
   });
 
   /**
