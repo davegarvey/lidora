@@ -88,7 +88,7 @@ import { redeemCode, register } from './sync/client';
 import { rotateStoredSyncKey } from './sync/rotate';
 import { subscribeFeed as subscribeFeedSvc, unsubscribeFeed as unsubscribeFeedSvc, updateFeedMeta, changeFeedUrl, type SubscribeInput } from './feeds/service';
 import { refreshTargetForSelection } from './feeds/scope';
-import { isIdle, onCatchup, clearActivityOnHide } from './util/idle';
+import { isIdle, onCatchup, clearActivityOnHide, lastActivityAt, markReturned } from './util/idle';
 import { getFeedStats, getReadMarker } from './db/stats';
 import { readMigrationState, setMigrationState, subscribeMigrationState } from './migration/source-lock';
 import { stopScheduler } from './feeds/scheduler';
@@ -392,35 +392,37 @@ export const AppProvider: ParentComponent = (props) => {
   /** True once the boot sequence has finished reading feeds/items from IndexedDB. */
   const [hydrated, setHydrated] = createSignal(false);
   let disposed = false;
-  let hiddenAt = 0;
-  let idleAtHide = false;
+  let awaySince = 0;
+  const catchUpFeeds = async (pullThresholdMs: number) => {
+    await pullIfStale(pullThresholdMs).catch(() => undefined);
+    if (disposed) return;
+    await refreshStaleFeeds({ catchUp: true });
+  };
   const onVisibilityChange = async () => {
     if (disposed) return;
     if (document.visibilityState === 'hidden') {
-      hiddenAt = Date.now();
-      idleAtHide = isIdle();
+      awaySince = isIdle() ? lastActivityAt() : Date.now();
       clearActivityOnHide();
     } else if (document.visibilityState === 'visible') {
+      markReturned();
       idleJump.recheck();
       recomputeArrivalsAbove();
     }
     if (document.visibilityState === 'visible' && readMigrationState() === 'idle') {
-      const away = Date.now() - hiddenAt;
+      const away = Date.now() - awaySince;
       if (away > 5 * 60_000) {
         await reloadFeeds();
         if (disposed) return;
         await reloadItems(true);
         if (disposed) return;
-        if (!idleAtHide) {
-          await pullIfStale(30_000);
-          if (disposed) return;
-          void refreshStaleFeeds();
-        }
+        await catchUpFeeds(30_000);
       }
     }
   };
   const onOnline = () => {
-    if (!disposed && readMigrationState() === 'idle') void pullIfStale(120_000);
+    if (disposed || readMigrationState() !== 'idle') return;
+    if (document.visibilityState === 'hidden' || isIdle()) void pullIfStale(120_000).catch(() => undefined);
+    else void catchUpFeeds(120_000);
   };
   let stopCatchup: (() => void) | null = null;
   onCleanup(() => {
@@ -500,6 +502,7 @@ export const AppProvider: ParentComponent = (props) => {
       ? previousFeeds.find((feed) => feed.id === previousItem.feedId)
       : undefined;
     const next = await listFeeds();
+    if (disposed) return next;
     setFeeds(next);
     const feedForPrevious = (feed: Feed | undefined): Feed | undefined =>
       feed?.url ? next.find((candidate) => candidate.url === feed.url) : undefined;
@@ -518,7 +521,10 @@ export const AppProvider: ParentComponent = (props) => {
   };
 
   let reloadItemsPromise: Promise<void> | null = null;
+  let finishFrameWait: (() => void) | null = null;
+  onCleanup(() => finishFrameWait?.());
   const reloadItems = async (background = false) => {
+    if (disposed) return;
     requestedRevision += 1;
     if (!background) forcePublishThrough = requestedRevision;
     if (reloadItemsPromise) return reloadItemsPromise;
@@ -544,13 +550,16 @@ export const AppProvider: ParentComponent = (props) => {
             unreadOnly: mode === 'unread' && !starred,
             starredOnly: starred,
           });
+        if (disposed) return;
         if (articleOrder === 'for-you') {
           const recentSamples = await listRecentFeedReadSamples(feeds().map((feed) => feed.id));
+          if (disposed) return;
           result.items = rankForYou(result.items, smoothFeedReadRates(recentSamples), rankingFeedback).slice(0, 500);
         }
         if (revision !== requestedRevision) continue;
         if (scope !== state.riverScope || mode !== state.readMode || starred !== state.starredOnly || articleOrder !== (settings().articleOrder ?? 'latest') || rankingFeedback !== settings().feedRankingFeedback || tags.join('\0') !== state.activeTags.join('\0')) continue;
         const existingIds = await getExistingItemIds(storedItems().map((item) => item.id));
+        if (disposed) return;
         if (revision !== requestedRevision) continue;
         if (existingIds.size !== storedItems().length) setItems(storedItems().filter((item) => existingIds.has(item.id)));
         const river = document.querySelector<HTMLElement>('.river');
@@ -617,6 +626,7 @@ export const AppProvider: ParentComponent = (props) => {
               const finish = () => {
                 if (settled) return;
                 settled = true;
+                finishFrameWait = null;
                 clearTimeout(frameFallback);
                 document.removeEventListener('visibilitychange', onFrameVisibility);
                 resolve();
@@ -635,12 +645,14 @@ export const AppProvider: ParentComponent = (props) => {
               const onFrameVisibility = () => { if (document.visibilityState === 'hidden') finish(); };
               const frameFallback = setTimeout(finish, 1000);
               document.addEventListener('visibilitychange', onFrameVisibility);
+              finishFrameWait = finish;
               requestAnimationFrame(() => {
                 if (settled) return;
                 restore();
                 requestAnimationFrame(finish);
               });
             });
+            if (disposed) return;
           }
           if (automatic) {
             recomputeArrivalsNow();
@@ -662,6 +674,7 @@ export const AppProvider: ParentComponent = (props) => {
 
   const showPendingUpdates = async () => {
     await reloadItems(false);
+    if (disposed) return;
     document.querySelector<HTMLElement>('.river')?.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
     queueMicrotask(() => document.querySelector<HTMLElement>('[data-item-idx] button, .river-empty button')?.focus());
   };
@@ -1173,11 +1186,7 @@ export const AppProvider: ParentComponent = (props) => {
     setOnScheduledSync(async () => { if (readMigrationState() === 'idle') await pullIfStale(SCHEDULED_PULL_INTERVAL_MS); });
     stopCatchup = onCatchup(() => {
       if (readMigrationState() !== 'idle') return;
-      void (async () => {
-        await pullIfStale(30_000).catch(() => undefined);
-        if (disposed) return;
-        await refreshStaleFeeds();
-      })();
+      void catchUpFeeds(30_000);
       void reloadItems(true);
     });
 

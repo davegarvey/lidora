@@ -156,6 +156,8 @@ export const MAX_LEARNED_INTERVAL_MS = 24 * 60 * 60 * 1000;
 
 /** Error-backoff floor: first generic-error retry waits at least this long. */
 export const ERROR_RETRY_FLOOR_MS = 30 * 60 * 1000;
+/** First retry delay when the request never reached the Lidora server. */
+export const UNREACHABLE_RETRY_FLOOR_MS = 60 * 1000;
 /** Error-backoff ceiling for generic errors: guarantees ≥4 attempts/day while failing. */
 export const ERROR_RETRY_MAX_MS = 6 * 60 * 60 * 1000;
 
