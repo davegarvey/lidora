@@ -24,12 +24,12 @@ The app SHALL offer Latest and For you ordering for the current article list. La
 
 ### Requirement: Quiet ordering control
 
-The Latest and For you control SHALL be a single icon toggle in the article list header. It SHALL use the Lucide `Lightbulb` icon at 16 px in both states. Pressed SHALL mean For you; unpressed SHALL mean Latest. Its accessible name and tooltip SHALL state the current order. It SHALL NOT appear in the sidebar chips, the mobile sidebar drawer or the collapsed desktop rail. It SHALL be accessible by pointer, keyboard and touch and expose its pressed state to assistive technology.
+The Latest and For you control SHALL be a single icon toggle in the article list header on desktop, and a named row in the bottom bar's More menu, showing the current order, on mobile. It SHALL use the Lucide `Lightbulb` icon at 20 px in both states. Its accessible name SHALL state the current order, and the desktop toggle SHALL be pressed for For you. It SHALL be accessible by pointer, keyboard and touch.
 
 #### Scenario: Choose an order without obscuring articles
 - **WHEN** the article list is shown on desktop or mobile
-- **THEN** the reader SHALL be able to switch between Latest and For you from the list header
-- **AND** the control SHALL NOT appear among the sidebar tag chips
+- **THEN** the reader SHALL be able to switch between Latest and For you from the list header or the More menu
+- **AND** the control SHALL NOT appear among the sidebar tag chips, in the mobile sidebar drawer or in the collapsed desktop rail
 
 #### Scenario: Selected order is announced
 - **WHEN** a screen reader focuses the ordering control
@@ -71,7 +71,7 @@ For you SHALL order only eligible articles. It SHALL balance article recency and
 
 ### Requirement: Feed-level thumb feedback
 
-Thumb controls shown with an article SHALL set a direct preference for that article's feed, not a rating or visibility state for that article alone. The controls SHALL be labelled More from [feed] and Less from [feed], SHALL affect For you only, and SHALL leave Latest and article eligibility unchanged. Selecting an active preference again SHALL clear it.
+Thumb controls in an open article's More menu SHALL set a direct preference for that article's feed, not a rating or visibility state for that article alone. The controls SHALL be labelled More from [feed] and Less from [feed], SHALL affect For you only, and SHALL leave Latest and article eligibility unchanged. Selecting an active preference again SHALL clear it.
 
 #### Scenario: Prefer a feed from one of its articles
 - **WHEN** the reader selects the thumbs-up control on an article
@@ -89,7 +89,7 @@ Thumb controls shown with an article SHALL set a direct preference for that arti
 
 #### Scenario: Feed preference is consistent across articles
 - **WHEN** a direct preference exists for a feed
-- **THEN** its selected state SHALL be represented consistently on that feed's articles in the river and reading view
+- **THEN** its selected state SHALL be represented consistently in the More menu of every article from that feed
 
 #### Scenario: Feed feedback is local
 - **WHEN** the reader sets a direct feed preference while sync is enabled

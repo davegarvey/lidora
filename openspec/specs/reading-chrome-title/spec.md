@@ -7,7 +7,7 @@ Show the current article's title in the reading chrome and the browser tab, trun
 
 ### Requirement: Chrome title visibility
 
-When the article title has scrolled past the sticky chrome, the chrome SHALL display the article title in its spacer area so the user retains reading context.
+On viewports wider than 768px, when the article title has scrolled past the sticky chrome, the chrome SHALL display the article title in its spacer area so the user retains reading context.
 
 #### Scenario: Title appears on scroll
 
@@ -40,12 +40,12 @@ The chrome title SHALL truncate with ellipsis when the available width is insuff
 
 ### Requirement: Chrome column alignment
 
-On desktop, the chrome's content area SHALL align to the same column width and left edge as the article body (`--measure: 65ch`), ensuring the title in the chrome shares the same x-position as the `<h1>` in the body.
+On desktop, the chrome's content area SHALL align to the same column width and left edge as the article body (`--measure: 65ch` plus space for the margin chevrons), ensuring the title in the chrome shares the same x-position as the `<h1>` in the body.
 
 #### Scenario: Desktop alignment
 
 - **WHEN** the viewport width is greater than `65ch + 48px` (column + padding)
-- **THEN** the chrome's inner content SHALL be constrained to `max-width: var(--measure)` and centered, matching the article body
+- **THEN** the chrome's inner content SHALL be constrained to the article body's maximum width and centered, matching the article body
 
 #### Scenario: Mobile fill
 

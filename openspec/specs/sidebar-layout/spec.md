@@ -8,7 +8,7 @@ Define the sidebar's structure: compact add and refresh actions in the Feeds hea
 
 ### Requirement: Heading row compact actions
 
-The sidebar SHALL render the Add feed and Refresh actions as compact icon buttons inside the Feeds heading row when at least one feed is subscribed. The buttons SHALL have accessible labels and SHALL behave identically to the current full-width actions. On coarse-pointer devices, each button SHALL provide a hit area at least 44 × 44 CSS px while retaining a 16 px icon.
+The sidebar SHALL render the Add feed and Refresh actions as compact icon buttons inside the Feeds heading row when at least one feed is subscribed. The buttons SHALL have accessible labels and SHALL behave identically to the current full-width actions. On coarse-pointer devices, each button SHALL provide a hit area at least 44 × 44 CSS px while retaining a 20 px icon.
 
 #### Scenario: Feeds heading shows compact actions
 - **WHEN** the sidebar is expanded and at least one feed is subscribed
@@ -35,7 +35,7 @@ The sidebar SHALL render the Add feed and Refresh actions as compact icon button
 #### Scenario: Touch targets fit a finger
 - **WHEN** the sidebar heading actions are shown on a coarse-pointer device
 - **THEN** each button provides a hit area at least 44 × 44 CSS px
-- **AND** its Lucide icon remains 16 px
+- **AND** its Lucide icon remains 20 px
 
 ### Requirement: Fixed navigation zones
 The sidebar SHALL keep the Feeds heading row and the tag chips fixed while the feed list scrolls independently. The heading row and tag chips SHALL remain visible at all scroll positions of the feed list.
@@ -66,3 +66,11 @@ When no feeds are subscribed, the sidebar SHALL keep the add-feed icon visible a
 #### Scenario: Empty result from tag filter
 - **WHEN** feeds are subscribed but the active tag filter matches none of them
 - **THEN** both heading action icons remain visible and no empty-state CTA is shown in the sidebar
+
+### Requirement: Mobile drawer
+
+On mobile viewports the drawer SHALL sit above the bottom bar, which stays visible and operable, and SHALL omit the stats, palette and settings actions that the bottom bar offers. On coarse-pointer devices, each feed's edit button SHALL have a hit area of at least 44 × 44 CSS px, and tag chips SHALL be at least 40 px high and 8 px apart.
+
+#### Scenario: Edit a feed on a phone
+- **WHEN** the reader taps within 22 px of the centre of a feed's edit button
+- **THEN** the feed editor SHALL open and the feed SHALL NOT be selected

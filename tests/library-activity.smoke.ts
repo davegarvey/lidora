@@ -69,11 +69,11 @@ test('one icon-only activity cue follows the visible header across layouts and r
 
     for (const width of [320, 390, 768, 769, 819, 820, 1440]) {
       await page.setViewportSize({ width, height: 900 });
-      await expectSingleSpinner(page, width <= 768 ? '.topbar' : '.sidebar-header');
+      await expectSingleSpinner(page, width <= 768 ? '.bottom-bar' : '.sidebar-header');
     }
     await page.setViewportSize({ width: 390, height: 844 });
     await page.getByRole('button', { name: 'Open feeds sidebar' }).click();
-    await expectSingleSpinner(page, '.topbar');
+    await expectSingleSpinner(page, '.bottom-bar');
     await page.getByRole('button', { name: 'Close feeds sidebar' }).click();
 
     await page.locator('.river-item').first().click();
@@ -117,14 +117,14 @@ async function backgroundRefresh(page: Page) {
   });
 }
 
-test('pending Show sits in the top bar beside the activity icon on a narrow phone', async ({ page }) => {
+test('pending Show floats above the bottom bar on a narrow phone', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 700 });
   await seed(page);
   const entries = ['new', ...Array.from({ length: 12 }, (_, index) => `article-${index}`)];
   const xml = '<rss version="2.0"><channel><title>Activity feed</title><link>https://example.com/</link><description>Fixture</description>' + entries.map((id, index) => `<item><guid>${id}</guid><title>Article ${id}</title><pubDate>${new Date(Date.now() - index * 1000).toUTCString()}</pubDate></item>`).join('') + '</channel></rss>';
   await page.route('**/feed?**', (route) => route.fulfill({ status: 200, contentType: 'application/xml', body: xml }));
   await backgroundRefresh(page);
-  const show = page.locator('.topbar').getByRole('button', { name: /Show 1 new/ });
+  const show = page.locator('.list-update-float').getByRole('button', { name: /Show 1 new/ });
   await expect(show).toBeVisible();
   await expect(page.locator('.river-header .library-update-action')).toBeHidden();
   await expect(page.locator('.river-item')).toHaveCount(12);
@@ -137,17 +137,18 @@ test('pending Show sits in the top bar beside the activity icon on a narrow phon
   });
   const running = backgroundRefresh(page);
   try {
-    await expectSingleSpinner(page, '.topbar');
+    await expectSingleSpinner(page, '.bottom-bar');
     await expect(show).toBeEnabled();
     await expect(show).toHaveCSS('animation-name', 'none');
-    const wordmarkBounds = await page.locator('.topbar .wordmark').boundingBox();
+    const barBounds = await page.locator('.bottom-bar').boundingBox();
     const actionBounds = await show.boundingBox();
-    expect(wordmarkBounds).not.toBeNull();
+    expect(barBounds).not.toBeNull();
     expect(actionBounds).not.toBeNull();
-    expect(actionBounds!.x).toBeGreaterThanOrEqual(wordmarkBounds!.x + wordmarkBounds!.width - 1);
+    expect(actionBounds!.y + actionBounds!.height).toBeLessThanOrEqual(barBounds!.y);
+    expect(actionBounds!.height).toBeGreaterThanOrEqual(44);
     await show.click();
     await expect(page.locator('.river-item')).toHaveCount(13);
-    await expectSingleSpinner(page, '.topbar');
+    await expectSingleSpinner(page, '.bottom-bar');
   } finally {
     release?.();
     await running;

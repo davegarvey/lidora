@@ -7,7 +7,7 @@ Give the article list a quiet header that names the current scope and holds the 
 
 ### Requirement: Article list header
 
-The river view SHALL show a header at the top of the article list containing a scope title and the Starred, Unread and For you toggles. The header SHALL be 40px high on desktop, matching the reading pane chrome, and SHALL use the article list background with no bottom border until the list has scrolled. It SHALL NOT appear in the stats or settings views or in the zero-feed welcome state, and SHALL NOT hold controls other than these three toggles.
+The river view SHALL show a header at the top of the article list containing a scope title and, on desktop, the Starred, Unread and For you toggles. The header SHALL be 48px high on desktop, matching the reading pane chrome, and SHALL use the article list background with no bottom border until the list has scrolled. It SHALL NOT appear in the stats or settings views or in the zero-feed welcome state, and SHALL NOT hold controls other than these three toggles and the list actions.
 
 #### Scenario: Desktop three-pane layout
 - **WHEN** an article is open in the desktop three-pane layout
@@ -37,7 +37,7 @@ The header title SHALL name the current scope: `All` when no feed or tag is sele
 
 ### Requirement: Independent list toggles
 
-The header SHALL present Starred, Unread and For you as separate square icon buttons, each with an accessible name, a tooltip and an exposed pressed state, operable by pointer, keyboard and touch. They SHALL NOT be presented as a joined single-choice control. They SHALL call the existing starred, read-mode and article-order actions and SHALL NOT change their behaviour.
+On desktop viewports the header SHALL present Starred, Unread and For you as separate 36px square icon buttons with 20px icons, each with an accessible name, a tooltip and an exposed pressed state, operable by pointer, keyboard and touch. They SHALL NOT be presented as a joined single-choice control. They SHALL call the existing starred, read-mode and article-order actions and SHALL NOT change their behaviour.
 
 #### Scenario: Toggles compose
 - **WHEN** Unread and For you are both pressed
@@ -45,21 +45,21 @@ The header SHALL present Starred, Unread and For you as separate square icon but
 - **AND** the list SHALL show unread articles in For you order
 
 #### Scenario: Touch targets on mobile
-- **WHEN** the header is shown on a touch device
+- **WHEN** the header is shown on a touch device wider than 768px
 - **THEN** each toggle SHALL have a hit area of at least 44 by 44 CSS pixels
 
 ### Requirement: Mobile list header placement
 
-On mobile viewports the header SHALL be the first element inside the scrolling article list, directly below the fixed top bar, and SHALL scroll away with the list. The fixed top bar SHALL NOT change.
+On mobile viewports the header SHALL be the first element inside the scrolling article list, SHALL show the scope title and the Lidora wordmark, and SHALL scroll away with the list. The Starred, Unread and For you controls SHALL be offered by the bottom bar instead of the header.
 
 #### Scenario: Scroll the mobile list
 - **WHEN** the reader scrolls down the article list on mobile
 - **THEN** the header SHALL scroll out of view with the list
-- **AND** only the existing top bar SHALL remain fixed
+- **AND** only the bottom bar SHALL remain fixed
 
 #### Scenario: Toggle without opening the drawer
-- **WHEN** the reader is at the top of the article list on mobile
-- **THEN** the Starred, Unread and For you toggles SHALL be operable without opening the sidebar drawer
+- **WHEN** the reader is anywhere in the article list on mobile
+- **THEN** Unread and Starred SHALL be operable from the bottom bar and article order from its More menu, without opening the sidebar drawer
 
 ### Requirement: Active toggle color is preserved on hover
 

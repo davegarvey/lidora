@@ -1,11 +1,12 @@
 import { createSignal, createEffect, createMemo, Show, onMount, onCleanup } from 'solid-js';
 import { useApp } from '../state';
-import { ArrowLeft, ChevronLeft, ChevronRight, ExternalLink, Star, ThumbsDown, ThumbsUp } from 'lucide-solid';
+import { ArrowLeft, ChevronLeft, ChevronRight, ExternalLink, MoreHorizontal, Star, ThumbsDown, ThumbsUp } from 'lucide-solid';
 import { openItemForReading } from '../articles/service';
 import { sanitiseArticleHtml } from '../articles/sanitise';
 import { sizeArticleImageMarkup, sizeArticleImages } from '../articles/media';
 import { FocusModeToggle } from './FocusModeToggle';
-import { navigateReaderByOffset } from '../readerNavigation';
+import { ActionMenu, type MenuAction } from './ActionMenu';
+import { navigateReaderByOffset, readerIndex } from '../readerNavigation';
 import { fullTimestamp, humanRelativeTime } from '../util/time';
 import { SWIPE, swipeDirection, isVerticalDominant, clampTranslate } from '../util/swipe';
 
@@ -36,15 +37,9 @@ export function ReadingView() {
     return date.getTime() > 0 ? date : undefined;
   });
 
-  const hasPrev = createMemo(() => {
-    const list = ctx.items();
-    return ctx.state.focusedIndex > 0 && list.length > 1;
-  });
-
-  const hasNext = createMemo(() => {
-    const list = ctx.items();
-    return ctx.state.focusedIndex >= 0 && ctx.state.focusedIndex < list.length - 1 && list.length > 1;
-  });
+  const position = createMemo(() => readerIndex(ctx));
+  const hasPrev = () => position() > 0 && ctx.items().length > 1;
+  const hasNext = () => position() >= 0 && position() < ctx.items().length - 1;
 
   const navigate = (offset: number) => {
     navigateReaderByOffset(ctx, offset);
@@ -136,6 +131,13 @@ export function ReadingView() {
     if (item) void ctx.setFeedRankingFeedback(item.feedId, feedback);
   };
 
+  const feedActions = (): MenuAction[] => (['more', 'less'] as const).map((feedback) => ({
+    label: `${feedback === 'more' ? 'More' : 'Less'} from ${feedName()}`,
+    icon: feedback === 'more' ? ThumbsUp : ThumbsDown,
+    pressed: ctx.settings().feedRankingFeedback?.[currentItem()?.feedId ?? ''] === feedback,
+    onSelect: () => setRankingFeedback(feedback),
+  }));
+
   const singleItem = () => ctx.items().length <= 1;
 
   // --- Swipe prev/next navigation (touch-only) -------------------------------
@@ -211,7 +213,7 @@ export function ReadingView() {
       <div class="reading-chrome" data-scrolled={scrolled() || undefined}>
           <div class="reading-chrome-inner">
             <button class="back" onClick={() => ctx.closeReading()} title="Back (Esc)" aria-label="Back">
-              <ArrowLeft size={16} />
+              <ArrowLeft size={20} />
             </button>
             <span class="chrome-spacer">
               <span class="chrome-title" data-shown={showChromeTitle() || undefined} data-loading={loading() || undefined}>
@@ -220,31 +222,13 @@ export function ReadingView() {
             </span>
             <FocusModeToggle />
             <button
-              class="desktop-only ranking-feedback"
-              onClick={() => setRankingFeedback('more')}
-              title={`More from ${feedName()}`}
-              aria-label={`More from ${feedName()}`}
-              aria-pressed={ctx.settings().feedRankingFeedback?.[currentItem()?.feedId ?? ''] === 'more'}
-            >
-              <ThumbsUp size={16} />
-            </button>
-            <button
-              class="desktop-only ranking-feedback"
-              onClick={() => setRankingFeedback('less')}
-              title={`Less from ${feedName()}`}
-              aria-label={`Less from ${feedName()}`}
-              aria-pressed={ctx.settings().feedRankingFeedback?.[currentItem()?.feedId ?? ''] === 'less'}
-            >
-              <ThumbsDown size={16} />
-            </button>
-            <button
               class="star desktop-only"
               onClick={() => void toggleStarClick()}
               title={currentItem()?.starred ? 'Unstar (s)' : 'Star (s)'}
               aria-pressed={currentItem()?.starred ?? false}
               aria-label={currentItem()?.starred ? 'Unstar' : 'Star'}
             >
-              <Star size={16} fill={currentItem()?.starred ? 'currentColor' : 'none'} />
+              <Star size={20} fill={currentItem()?.starred ? 'currentColor' : 'none'} />
             </button>
             <a
               class="open-original desktop-only"
@@ -254,8 +238,9 @@ export function ReadingView() {
               title="Open original (o)"
               aria-label="Open original"
             >
-              <ExternalLink size={16} />
+              <ExternalLink size={20} />
             </a>
+            <ActionMenu label="More actions" buttonClass="desktop-only" icon={MoreHorizontal} iconSize={20} actions={feedActions()} />
           </div>
       </div>
 
@@ -304,65 +289,36 @@ export function ReadingView() {
       </div>
 
       <div class="reading-bottom-bar mobile-only">
+        <button type="button" class="bottom-bar-btn back" onClick={() => ctx.closeReading()} title="Back" aria-label="Back">
+          <ArrowLeft size={24} />
+        </button>
+        <button
+          type="button"
+          class="bottom-bar-btn star"
+          onClick={() => void toggleStarClick()}
+          title={currentItem()?.starred ? 'Unstar' : 'Star'}
+          aria-pressed={currentItem()?.starred ?? false}
+          aria-label={currentItem()?.starred ? 'Unstar' : 'Star'}
+        >
+          <Star size={24} fill={currentItem()?.starred ? 'currentColor' : 'none'} />
+        </button>
+        <a
+          class="bottom-bar-btn open-original"
+          href={currentItem()?.link ?? '#'}
+          target="_blank"
+          rel="noopener noreferrer"
+          title="Open original"
+          aria-label="Open original"
+        >
+          <ExternalLink size={24} />
+        </a>
+        <ActionMenu label="More actions" buttonClass="bottom-bar-btn" icon={MoreHorizontal} iconSize={24} actions={feedActions()} />
         <Show when={!singleItem()}>
-          <button
-            class="bottom-bar-btn prev"
-            disabled={!hasPrev()}
-            onClick={() => navigate(-1)}
-            title="Previous article (k)"
-            aria-label="Previous article"
-          >
-            <ChevronLeft size={16} />
+          <button type="button" class="bottom-bar-btn prev" disabled={!hasPrev()} onClick={() => navigate(-1)} title="Previous article" aria-label="Previous article">
+            <ChevronLeft size={24} />
           </button>
-        </Show>
-        <div class="bottom-bar-center">
-          <button
-            class="bottom-bar-btn ranking-feedback"
-            onClick={() => setRankingFeedback('more')}
-            title={`More from ${feedName()}`}
-            aria-label={`More from ${feedName()}`}
-            aria-pressed={ctx.settings().feedRankingFeedback?.[currentItem()?.feedId ?? ''] === 'more'}
-          >
-            <ThumbsUp size={16} />
-          </button>
-          <button
-            class="bottom-bar-btn ranking-feedback"
-            onClick={() => setRankingFeedback('less')}
-            title={`Less from ${feedName()}`}
-            aria-label={`Less from ${feedName()}`}
-            aria-pressed={ctx.settings().feedRankingFeedback?.[currentItem()?.feedId ?? ''] === 'less'}
-          >
-            <ThumbsDown size={16} />
-          </button>
-          <button
-            class="bottom-bar-btn star"
-            onClick={() => void toggleStarClick()}
-            title={currentItem()?.starred ? 'Unstar (s)' : 'Star (s)'}
-            aria-pressed={currentItem()?.starred ?? false}
-            aria-label={currentItem()?.starred ? 'Unstar' : 'Star'}
-          >
-            <Star size={16} fill={currentItem()?.starred ? 'currentColor' : 'none'} />
-          </button>
-          <a
-            class="bottom-bar-btn open-original"
-            href={currentItem()?.link ?? '#'}
-            target="_blank"
-            rel="noopener noreferrer"
-            title="Open original (o)"
-            aria-label="Open original"
-          >
-            <ExternalLink size={16} />
-          </a>
-        </div>
-        <Show when={!singleItem()}>
-          <button
-            class="bottom-bar-btn next"
-            disabled={!hasNext()}
-            onClick={() => navigate(1)}
-            title="Next article (j)"
-            aria-label="Next article"
-          >
-            <ChevronRight size={16} />
+          <button type="button" class="bottom-bar-btn next" disabled={!hasNext()} onClick={() => navigate(1)} title="Next article" aria-label="Next article">
+            <ChevronRight size={24} />
           </button>
         </Show>
       </div>
@@ -374,7 +330,7 @@ export function ReadingView() {
           onClick={() => hasPrev() && navigate(-1)}
           title={hasPrev() ? 'Previous article (k)' : undefined}
         >
-          <ChevronLeft size={16} />
+          <ChevronLeft size={28} />
         </div>
         <div
           class="reading-zone reading-zone-next desktop-only"
@@ -382,7 +338,7 @@ export function ReadingView() {
           onClick={() => hasNext() && navigate(1)}
           title={hasNext() ? 'Next article (j)' : undefined}
         >
-          <ChevronRight size={16} />
+          <ChevronRight size={28} />
         </div>
       </Show>
     </main>

@@ -35,7 +35,7 @@ export function RiverHeader(props: { scrolled: boolean }) {
               aria-pressed={starredOnly()}
               onClick={() => ctx.toggleStarFilter()}
             >
-              <Star size={16} fill={starredOnly() ? 'currentColor' : 'none'} />
+              <Star size={20} fill={starredOnly() ? 'currentColor' : 'none'} />
             </button>
             <button
               type="button"
@@ -47,7 +47,7 @@ export function RiverHeader(props: { scrolled: boolean }) {
               disabled={starredOnly()}
               onClick={() => void ctx.setReadMode(unreadOnly() ? 'all' : 'unread')}
             >
-              <CircleDot size={16} />
+              <CircleDot size={20} />
             </button>
             <button
               type="button"
@@ -58,9 +58,10 @@ export function RiverHeader(props: { scrolled: boolean }) {
               aria-pressed={forYouActive()}
               onClick={() => void ctx.setArticleOrder(forYouActive() ? 'latest' : 'for-you')}
             >
-              <Lightbulb size={16} />
+              <Lightbulb size={20} />
             </button>
           </div>
+          <a class="wordmark mobile-only" href="/" title="Lidora">lidora</a>
         </div>
       </header>
     </Show>

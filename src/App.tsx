@@ -2,7 +2,7 @@ import { createEffect, createSignal, onMount, onCleanup, Show, type JSX } from '
 import { AppProvider, useApp } from './state';
 import { hashId, isStatsPath, itemIdFromHistoryState, parseItemIdFromUrl, parseSettingsPath } from './routing';
 import { navigateReaderByOffset } from './readerNavigation';
-import { TopBar } from './components/TopBar';
+import { BottomBar } from './components/BottomBar';
 import { Sidebar } from './components/Sidebar';
 import { ArticleListPane } from './components/ArticleListPane';
 import { ReadingView } from './components/ReadingView';
@@ -32,6 +32,7 @@ function Shell() {
   });
 
   const nav = (e: KeyboardEvent) => {
+    if (document.querySelector('dialog.action-menu[open]')) return;
     // Don't intercept typing into inputs/textareas.
     const target = e.target as HTMLElement | null;
     if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)) {
@@ -218,7 +219,7 @@ function Shell() {
           </div>
         </section>
       </Show>
-      <TopBar />
+      <BottomBar />
       <span class="sr-only" role="status" aria-live="polite" aria-atomic="true">{ctx.pendingAnnouncement()}</span>
       <Sidebar onNavigate={() => ctx.setState({ sidebarOpen: false })} />
       <div

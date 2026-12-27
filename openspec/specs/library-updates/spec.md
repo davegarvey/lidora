@@ -33,11 +33,11 @@ The client SHALL track work that may affect the selected list from fetch/sync or
 - **AND** the pending Show action SHALL remain available
 
 ### Requirement: Quiet feedback occupies existing chrome
-The client SHALL present neutral Header whisper feedback without adding vertical layout, overlaying articles or moving existing header controls. Library activity SHALL appear in existing mobile top-bar or desktop navigation chrome. List actions (the pending Show action and the go-to-top action) SHALL appear in the article list header, between the list title and its toggles. The reading chrome SHALL NOT show library activity or pending list actions.
+The client SHALL present neutral Header whisper feedback without adding vertical layout or moving existing header controls. Library activity SHALL appear in existing mobile bottom-bar or desktop navigation chrome. List actions (the pending Show action and the go-to-top action) SHALL appear in the article list header, between the list title and its toggles; on mobile they SHALL float above the bottom bar. The reading chrome SHALL NOT show library activity or pending list actions.
 
 #### Scenario: List header scrolls with the list
 - **WHEN** the list header is not sticky (phone widths) and the list is showing
-- **THEN** list actions SHALL appear in the top bar's status slot beside library activity
+- **THEN** list actions SHALL float above the bottom bar
 - **AND** they SHALL NOT also be exposed in the list header
 
 #### Scenario: Passive activity timing and appearance
@@ -57,7 +57,7 @@ The client SHALL present neutral Header whisper feedback without adding vertical
 #### Scenario: Phone reader hides the list header
 - **WHEN** the user reads on a phone or in desktop focus mode while library updates run
 - **THEN** no activity cue SHALL be shown
-- **AND** list actions SHALL be offered in the top bar upon return to the list
+- **AND** list actions SHALL be offered above the bottom bar upon return to the list
 
 #### Scenario: Compact desktop navigation
 - **WHEN** the desktop navigation is collapsed
@@ -81,7 +81,7 @@ The client SHALL present neutral Header whisper feedback without adding vertical
 
 #### Scenario: Phone list scrolled away from the top
 - **WHEN** a list action is available on a phone-width viewport while the list header has scrolled out of view
-- **THEN** the action SHALL remain visible in the top bar
+- **THEN** the action SHALL remain visible above the bottom bar
 
 ### Requirement: Background list changes wait for reader intent by default
 After a non-empty list has been presented, the client SHALL persist background data immediately but defer changes to list membership and ordering while automatic arrivals are off. Resume and idle catch-up SHALL follow this policy. Own read/star actions SHALL apply immediately without admitting unrelated held arrivals. Feed removal, identity changes and missing records SHALL be reconciled safely without leaving stale actionable entries.

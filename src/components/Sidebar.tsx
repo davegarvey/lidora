@@ -98,7 +98,7 @@ export function Sidebar(props: { onNavigate?: () => void }) {
             title="Close sidebar"
             onClick={() => ctx.toggleSidebarDesktop()}
           >
-            <ChevronLeft size={16} />
+            <ChevronLeft size={20} />
           </button>
         </div>
 
@@ -111,7 +111,7 @@ export function Sidebar(props: { onNavigate?: () => void }) {
               aria-label="Add feed"
               onClick={() => ctx.openModal({ kind: 'add-feed' })}
             >
-              <Plus size={16} />
+              <Plus size={20} />
             </button>
             <Show when={ctx.feeds().length > 0}>
               <button
@@ -122,7 +122,7 @@ export function Sidebar(props: { onNavigate?: () => void }) {
                 aria-busy={refreshing()}
                 aria-label={refreshing() ? 'Refreshing feeds' : refreshLabel()}
               >
-                <RefreshCw size={16} />
+                <RefreshCw size={20} />
               </button>
             </Show>
           </div>
@@ -235,12 +235,12 @@ export function Sidebar(props: { onNavigate?: () => void }) {
               <LibraryActivity />
             </Show>
             <span class="expand-icon">
-              <ChevronRight size={16} />
+              <ChevronRight size={20} />
             </span>
           </div>
           <div class="collapsed-actions-top" onClick={(e) => e.stopPropagation()}>
             <button class="collapsed-action" title="Add feed" onClick={() => ctx.openModal({ kind: 'add-feed' })}>
-              <Plus size={16} />
+              <Plus size={20} />
             </button>
             <Show when={ctx.feeds().length > 0}>
               <button
@@ -251,13 +251,13 @@ export function Sidebar(props: { onNavigate?: () => void }) {
                 aria-busy={refreshing()}
                 aria-label={refreshing() ? 'Refreshing feeds' : refreshLabel()}
               >
-                <RefreshCw size={16} />
+                <RefreshCw size={20} />
               </button>
             </Show>
           </div>
           <div class="collapsed-actions-bottom" onClick={(e) => e.stopPropagation()}>
             <button class="collapsed-action" title="Search / Command palette" onClick={() => ctx.openModal({ kind: 'palette' })}>
-              <Search size={16} />
+              <Search size={20} />
             </button>
             <button
               class="collapsed-action"
@@ -267,7 +267,7 @@ export function Sidebar(props: { onNavigate?: () => void }) {
               aria-current={ctx.state.view === 'stats' ? 'page' : undefined}
               onClick={() => ctx.openStats()}
             >
-              <ChartNoAxesCombined size={16} />
+              <ChartNoAxesCombined size={20} />
             </button>
             <button
               class="collapsed-action"
@@ -277,10 +277,10 @@ export function Sidebar(props: { onNavigate?: () => void }) {
               aria-current={ctx.state.view === 'settings' ? 'page' : undefined}
               onClick={() => ctx.openSettings()}
             >
-              <Settings size={16} />
+              <Settings size={20} />
             </button>
             <button class="collapsed-action desktop-only" title="Keyboard shortcuts (?)" onClick={() => ctx.openModal({ kind: 'shortcuts' })}>
-              <HelpIcon />
+              <HelpIcon size={20} />
             </button>
           </div>
       </div>
@@ -314,7 +314,7 @@ function FeedRow(props: FeedRowProps) {
         <span class="error-mark" data-error={removed() ? 'Publisher removed this feed (HTTP 410)' : error()} title={removed() ? 'Publisher removed this feed (HTTP 410)' : retryLabel() ?? 'Last refresh failed'}><TriangleAlert size={12} /></span>
       </Show>
       <button class="edit-btn" title={`Edit ${props.feed.title}`} onClick={(e) => { e.stopPropagation(); props.onEdit(); }}>
-        <MoreHorizontal size={16} />
+        <MoreHorizontal size={20} />
       </button>
     </div>
   );

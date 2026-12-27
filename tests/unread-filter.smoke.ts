@@ -71,11 +71,11 @@ test('desktop filter persists, retains the opened row, restores neighbour focus 
   await expect(page.locator('.river-item')).toHaveCount(3);
 });
 
-test('mobile filter lives in the list header and starred bypasses unread mode', async ({ page }) => {
+test('mobile filter lives in the bottom bar and starred bypasses unread mode', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await seed(page);
-  await expect(page.locator('.topbar').getByRole('button', { name: 'Show unread only' })).toHaveCount(0);
-  const chips = page.locator('.river-header');
+  await expect(page.locator('.river-header').getByRole('button', { name: 'Show unread only' })).toHaveCount(0);
+  const chips = page.locator('.bottom-bar');
   const filter = chips.getByRole('button', { name: 'Show unread only' });
   await expect(filter).toBeVisible();
   await filter.click();
