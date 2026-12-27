@@ -501,6 +501,7 @@ export const AppProvider: ParentComponent = (props) => {
       ? previousFeeds.find((feed) => feed.id === previousItem.feedId)
       : undefined;
     const next = await listFeeds();
+    if (disposed) return next;
     setFeeds(next);
     const feedForPrevious = (feed: Feed | undefined): Feed | undefined =>
       feed?.url ? next.find((candidate) => candidate.url === feed.url) : undefined;
@@ -519,7 +520,10 @@ export const AppProvider: ParentComponent = (props) => {
   };
 
   let reloadItemsPromise: Promise<void> | null = null;
+  let finishFrameWait: (() => void) | null = null;
+  onCleanup(() => finishFrameWait?.());
   const reloadItems = async (background = false) => {
+    if (disposed) return;
     requestedRevision += 1;
     if (!background) forcePublishThrough = requestedRevision;
     if (reloadItemsPromise) return reloadItemsPromise;
@@ -545,13 +549,16 @@ export const AppProvider: ParentComponent = (props) => {
             unreadOnly: mode === 'unread' && !starred,
             starredOnly: starred,
           });
+        if (disposed) return;
         if (articleOrder === 'for-you') {
           const recentSamples = await listRecentFeedReadSamples(feeds().map((feed) => feed.id));
+          if (disposed) return;
           result.items = rankForYou(result.items, smoothFeedReadRates(recentSamples), rankingFeedback).slice(0, 500);
         }
         if (revision !== requestedRevision) continue;
         if (scope !== state.riverScope || mode !== state.readMode || starred !== state.starredOnly || articleOrder !== (settings().articleOrder ?? 'latest') || rankingFeedback !== settings().feedRankingFeedback || tags.join('\0') !== state.activeTags.join('\0')) continue;
         const existingIds = await getExistingItemIds(storedItems().map((item) => item.id));
+        if (disposed) return;
         if (revision !== requestedRevision) continue;
         if (existingIds.size !== storedItems().length) setItems(storedItems().filter((item) => existingIds.has(item.id)));
         const river = document.querySelector<HTMLElement>('.river');
@@ -620,6 +627,7 @@ export const AppProvider: ParentComponent = (props) => {
               const finish = () => {
                 if (settled) return;
                 settled = true;
+                finishFrameWait = null;
                 clearTimeout(frameFallback);
                 document.removeEventListener('visibilitychange', onFrameVisibility);
                 resolve();
@@ -638,12 +646,14 @@ export const AppProvider: ParentComponent = (props) => {
               const onFrameVisibility = () => { if (document.visibilityState === 'hidden') finish(); };
               const frameFallback = setTimeout(finish, 1000);
               document.addEventListener('visibilitychange', onFrameVisibility);
+              finishFrameWait = finish;
               requestAnimationFrame(() => {
                 if (settled) return;
                 restore();
                 requestAnimationFrame(finish);
               });
             });
+            if (disposed) return;
           }
           if (automatic) {
             recomputeArrivalsNow();
@@ -665,6 +675,7 @@ export const AppProvider: ParentComponent = (props) => {
 
   const showPendingUpdates = async () => {
     await reloadItems(false);
+    if (disposed) return;
     document.querySelector<HTMLElement>('.river')?.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
     queueMicrotask(() => document.querySelector<HTMLElement>('[data-item-idx] button, .river-empty button')?.focus());
   };
