@@ -122,6 +122,14 @@ For additions alone, the action SHALL read `Show N new` and count distinct eligi
 - **THEN** the pending candidate and count SHALL update without moving displayed rows
 - **AND** any continuing activity SHALL be conveyed without hiding or stealing focus from the Show action
 
+#### Scenario: Additions to a full list
+- **WHEN** one new article arrives while the list holds the maximum number of articles, pushing the last one past the limit
+- **THEN** the action SHALL read `Show 1 new`
+
+#### Scenario: Full list loses another article
+- **WHEN** a new article arrives and an article elsewhere in the full list is no longer eligible
+- **THEN** the action SHALL read `Show updates`
+
 ### Requirement: Explicit actions publish current results
 Explicit refresh, a new feed/filter selection, initial hydration and an empty list SHALL publish current results regardless of the automatic-arrival preference. Show SHALL publish the newest complete candidate, reveal the list from the top without smooth scrolling, and preserve later in-flight invalidations. Explicit refresh SHALL preserve the visible article anchor and keyboard focus by ID where eligible, falling back to the nearest surviving neighbour.
 
