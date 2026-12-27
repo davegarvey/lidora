@@ -24,6 +24,15 @@ export function markActive(): void {
   if (wasIdle) fireCatchup();
 }
 
+export function lastActivityAt(): number {
+  return lastActivity;
+}
+
+export function markReturned(): void {
+  lastActivity = Date.now();
+  wasEverActive = true;
+}
+
 export function clearActivityOnHide(): void {
   lastActivity = Date.now();
   wasEverActive = false;
