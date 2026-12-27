@@ -20,6 +20,7 @@ import { MAX_POLLED_FEEDS_PER_ACCOUNT, URL_CHUNK_SIZE, chunk, registerStatement 
 
 export const POLL_RETRY_MAX_MS = 24 * 60 * 60_000;
 export const POLL_DEFER_MIN_MS = 60_000;
+export const POLL_RUN_SLACK_MS = 60_000;
 export const ACTIVE_ACCOUNT_WINDOW_SECONDS = 14 * 24 * 60 * 60;
 export const DEFAULT_POLL_BATCH = 50;
 export const POLL_CONCURRENCY = 4;
@@ -270,6 +271,15 @@ async function migrateConfirmedFeedUrl(
   return true;
 }
 
+/**
+ * Runs start every 10 minutes, but a feed is polled a moment after its run
+ * starts. Making it due slightly early keeps a wait that is a multiple of 10
+ * minutes from missing its run and stretching by another 10.
+ */
+function scheduledDelayMs(pace: PollPace): number {
+  return pollDelayMs(pace.rate.daily, pace.unchangedStreak) - POLL_RUN_SLACK_MS;
+}
+
 interface PollFeedResult {
   outcome: PollOutcome;
   inserted: number;
@@ -337,7 +347,7 @@ async function pollFeed(syncDb: D1Database, pollDb: D1Database, feed: DueFeed, n
       scheduleStmt: scheduleStatement(pollDb, feedUrl, {
         etag: feed.etag,
         lastModified: feed.last_modified,
-        nextPollAt: now + Math.max(pollDelayMs(pace.rate.daily, pace.unchangedStreak), wait, freshDelay),
+        nextPollAt: now + Math.max(scheduledDelayMs(pace), wait, freshDelay),
         failures: 0,
         status: 304,
         pace,
@@ -397,7 +407,7 @@ async function pollFeed(syncDb: D1Database, pollDb: D1Database, feed: DueFeed, n
       scheduleStmt: scheduleStatement(pollDb, feedUrl, {
         etag: response.headers.get('ETag'),
         lastModified: response.headers.get('Last-Modified'),
-        nextPollAt: now + Math.max(pollDelayMs(pace.rate.daily, pace.unchangedStreak), wait, freshDelay),
+        nextPollAt: now + Math.max(scheduledDelayMs(pace), wait, freshDelay),
         failures: 0,
         status: 200,
         pace,
@@ -436,7 +446,7 @@ async function pollFeed(syncDb: D1Database, pollDb: D1Database, feed: DueFeed, n
       scheduleStmt: scheduleStatement(pollDb, feedUrl, {
         etag: response.headers.get('ETag'),
         lastModified: response.headers.get('Last-Modified'),
-        nextPollAt: now + Math.max(pollDelayMs(pace.rate.daily, pace.unchangedStreak), wait, freshDelay),
+        nextPollAt: now + Math.max(scheduledDelayMs(pace), wait, freshDelay),
         failures: 0,
         status: 200,
         bodyHash,
@@ -453,7 +463,7 @@ async function pollFeed(syncDb: D1Database, pollDb: D1Database, feed: DueFeed, n
     scheduleStatement(pollDb, feedUrl, {
       etag: response.headers.get('ETag'),
       lastModified: response.headers.get('Last-Modified'),
-      nextPollAt: now + Math.max(pollDelayMs(pace.rate.daily, pace.unchangedStreak), wait, freshDelay),
+      nextPollAt: now + Math.max(scheduledDelayMs(pace), wait, freshDelay),
       failures: 0,
       status: 200,
       bodyHash,
