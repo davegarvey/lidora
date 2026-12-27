@@ -47,11 +47,15 @@ function processLinks(html: string, baseUrl?: string): string {
  *     result in the body store. On extraction failure, return null — the
  *     reading view will render the excerpt and an "Open ↗" link.
  *
+ * Calls `onExtracting` just before path 3 starts, so the caller can show the
+ * excerpt while the full article is fetched.
+ *
  * Sets `firstOpenedAt = now` on first open. This is the only place that
  * reads an item's body.
  */
 export async function openItemForReading(
   itemId: string,
+  onExtracting?: () => void,
 ): Promise<{
   bodyHtml: string;
   extracted: boolean;
@@ -94,6 +98,7 @@ export async function openItemForReading(
   if (!url) {
     return { bodyHtml: item.excerpt, extracted: false, extractionFailed: true };
   }
+  onExtracting?.();
   const result = await extractArticle(url, item.thumbnail ?? undefined);
   if (!result) {
     return { bodyHtml: item.excerpt, extracted: false, extractionFailed: true };

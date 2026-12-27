@@ -137,6 +137,47 @@ describe('library update reconciliation', () => {
     expect(outcome).toBe('released');
   });
 
+  describe('list position', () => {
+    let river: HTMLElement;
+    let scrollTo: ReturnType<typeof vi.fn>;
+
+    beforeEach(async () => {
+      await upsertFeed({ id: 'other', url: 'https://example.com/other.xml', title: 'Other', learnedIntervalMs: 3_600_000, lastFetched: Date.now() });
+      river = document.createElement('main');
+      river.className = 'river';
+      scrollTo = vi.fn(({ top }: ScrollToOptions) => { river.scrollTop = top ?? 0; });
+      river.scrollTo = scrollTo as unknown as typeof river.scrollTo;
+      const row = document.createElement('article');
+      row.dataset.itemId = 'old';
+      row.getBoundingClientRect = () => ({ top: 100 - river.scrollTop, bottom: 200 - river.scrollTop }) as DOMRect;
+      river.appendChild(row);
+      document.body.appendChild(river);
+      await mount();
+      scrollTo.mockClear();
+      vi.mocked(listSelectedItems).mockResolvedValue(result([item('new'), item('old')]) as Awaited<ReturnType<typeof listSelectedItems>>);
+    });
+
+    it('stays at the top when an explicit reload finds new articles there', async () => {
+      await ctx.reloadItems();
+      expect(ctx.items().map(({ id }) => id)).toEqual(['new', 'old']);
+      expect(scrollTo).not.toHaveBeenCalled();
+    });
+
+    it('keeps the visible article when an explicit reload runs further down', async () => {
+      river.scrollTop = 50;
+      await ctx.reloadItems();
+      expect(scrollTo).toHaveBeenCalledOnce();
+      expect(river.scrollTop).not.toBe(0);
+    });
+
+    it('shows a newly selected feed from the top', async () => {
+      river.scrollTop = 50;
+      ctx.setRiverScope('feed');
+      await ctx.reloadItems();
+      expect(river.scrollTop).toBe(0);
+    });
+  });
+
   it('updates harmless metadata in place when membership and order are unchanged', async () => {
     await mount();
     vi.mocked(listSelectedItems).mockResolvedValueOnce(result([{ ...item('old'), title: 'Updated title' }]) as Awaited<ReturnType<typeof listSelectedItems>>);

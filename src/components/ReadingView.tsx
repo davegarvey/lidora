@@ -1,6 +1,6 @@
 import { createSignal, createEffect, createMemo, Show, onMount, onCleanup } from 'solid-js';
 import { useApp } from '../state';
-import { ArrowLeft, ChevronLeft, ChevronRight, ExternalLink, MoreHorizontal, Star, ThumbsDown, ThumbsUp } from 'lucide-solid';
+import { ArrowLeft, ChevronLeft, ChevronRight, ExternalLink, LoaderCircle, MoreHorizontal, Star, ThumbsDown, ThumbsUp } from 'lucide-solid';
 import { openItemForReading } from '../articles/service';
 import { sanitiseArticleHtml } from '../articles/sanitise';
 import { sizeArticleImageMarkup, sizeArticleImages } from '../articles/media';
@@ -15,6 +15,7 @@ export function ReadingView() {
   const [body, setBody] = createSignal<string>('');
   const [extractionFailed, setExtractionFailed] = createSignal(false);
   const [loading, setLoading] = createSignal(true);
+  const [extracting, setExtracting] = createSignal(false);
   const [showChromeTitle, setShowChromeTitle] = createSignal(false);
   const [scrolled, setScrolled] = createSignal(false);
   const [displayTitle, setDisplayTitle] = createSignal('');
@@ -57,12 +58,21 @@ export function ReadingView() {
       void ctx.markReadAndSync(item, true);
     }
     setLoading(true);
-    void openItemForReading(item.id).then((result) => {
+    setExtracting(false);
+    let previewed = false;
+    const showPreview = () => {
       if (lastItemId !== item.id) return;
+      previewed = true;
+      setExtracting(true);
+      containerRef?.scrollTo({ top: 0 });
+    };
+    void openItemForReading(item.id, showPreview).then((result) => {
+      if (lastItemId !== item.id) return;
+      setExtracting(false);
       setBody(result.bodyHtml);
       setExtractionFailed(result.extractionFailed);
       setLoading(false);
-      containerRef?.scrollTo({ top: 0 });
+      if (!previewed) containerRef?.scrollTo({ top: 0 });
     });
   });
 
@@ -247,7 +257,7 @@ export function ReadingView() {
       <div class="reading-body" ref={scrollRef}>
         <Show when={currentItem()}>
           <h1 class="reading-title" ref={titleRef}>{currentItem()!.title}</h1>
-          <Show when={!loading()}>
+          <Show when={!loading() || extracting()}>
             <div class="reading-content">
               <div class="byline">
                 <Show when={currentItem()!.author}>
@@ -266,7 +276,7 @@ export function ReadingView() {
                   )}
                 </Show>
               </div>
-              <Show when={extractionFailed()}>
+              <Show when={!loading() && extractionFailed()}>
                 <div class="extraction-notice">
                   <span>Couldn't extract this article.</span>
                   <a
@@ -275,13 +285,23 @@ export function ReadingView() {
                     target="_blank"
                     rel="noopener noreferrer"
                     title="Open original (o)"
-                    aria-label="Open original"
                   >
+                    Read original
                     <ExternalLink size={16} />
                   </a>
                 </div>
               </Show>
-              <div innerHTML={safeBody()} />
+              <Show when={!loading()} fallback={
+                <>
+                  <Show when={currentItem()!.excerpt}><p>{currentItem()!.excerpt}</p></Show>
+                  <p class="extraction-progress" role="status">
+                    <LoaderCircle size={14} aria-hidden="true" />
+                    Loading the full article…
+                  </p>
+                </>
+              }>
+                <div innerHTML={safeBody()} />
+              </Show>
             </div>
           </Show>
         </Show>
