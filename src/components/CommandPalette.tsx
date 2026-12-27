@@ -10,6 +10,7 @@ export function CommandPalette() {
   const [query, setQuery] = createSignal('');
   const [results, setResults] = createSignal<Item[]>([]);
   const [selected, setSelected] = createSignal(0);
+  const [unmatchedQuery, setUnmatchedQuery] = createSignal('');
 
   let inputRef: HTMLInputElement | undefined;
   let debounceTimer: ReturnType<typeof setTimeout> | null = null;
@@ -18,6 +19,7 @@ export function CommandPalette() {
 
   const update = () => {
     if (debounceTimer) clearTimeout(debounceTimer);
+    setUnmatchedQuery('');
     const q = query().trim();
     if (q.length === 0) {
       if (abortController) abortController.abort();
@@ -38,6 +40,7 @@ export function CommandPalette() {
       if (myGen === generation) {
         setResults(items);
         setSelected(0);
+        setUnmatchedQuery(items.length === 0 ? q : '');
       }
     }, 200);
   };
@@ -83,7 +86,7 @@ export function CommandPalette() {
         <input
           ref={inputRef}
           type="text"
-          placeholder="Search items or run a command…"
+          placeholder="Search articles or run a command…"
           value={query()}
           onInput={(e) => {
             setQuery(e.currentTarget.value);
@@ -112,8 +115,13 @@ export function CommandPalette() {
         />
       </div>
       <div class="palette-results">
+        <div role="status">
+          <Show when={unmatchedQuery()}>
+            <p class="no-results">No results for “{unmatchedQuery()}” in article titles or summaries.</p>
+          </Show>
+        </div>
         <Show when={results().length > 0}>
-          <div class="group-label">Items</div>
+          <div class="group-label">Articles</div>
           <For each={results()}>
             {(item, idx) => (
               <div
