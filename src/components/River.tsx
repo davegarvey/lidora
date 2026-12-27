@@ -241,6 +241,9 @@ export function River() {
                   <div class="meta">
                     <span class="source">{ctx.feedMap().get(item.feedId)?.title ?? ''}</span>
                     <span class="time">{relativeTime(item.publishedAt, now())}</span>
+                    <Show when={item.starred}>
+                      <span class="starred-mark" role="img" aria-label="Starred"><Star size={12} fill="currentColor" /></span>
+                    </Show>
                   </div>
                   <h3 class="title">
                     {item.title}

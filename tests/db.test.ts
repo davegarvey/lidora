@@ -155,6 +155,16 @@ describe('items store', () => {
     expect(results2.map((r) => r.guid)).toEqual(['2']);
   });
 
+  it('search puts title matches first, newest first, across feeds', async () => {
+    await insertOrUpdateItem(makeItem({ id: 'z::1', feedId: 'z', guid: '1', title: 'Other', excerpt: 'harbour works', publishedAt: 400 }));
+    await insertOrUpdateItem(makeItem({ id: 'a::2', feedId: 'a', guid: '2', title: 'Harbour lights', excerpt: '', publishedAt: 100 }));
+    await insertOrUpdateItem(makeItem({ id: 'z::3', feedId: 'z', guid: '3', title: 'Old harbour', excerpt: '', publishedAt: 50 }));
+    await insertOrUpdateItem(makeItem({ id: 'a::4', feedId: 'a', guid: '4', title: 'Another', excerpt: 'the harbour', publishedAt: 500 }));
+
+    expect((await searchItems('harbour')).map((r) => r.guid)).toEqual(['2', '3', '4', '1']);
+    expect((await searchItems('harbour', 3)).map((r) => r.guid)).toEqual(['2', '3', '4']);
+  });
+
   it('insertOrUpdateItem creates a matching flag entry', async () => {
     const item = makeItem({ guid: 'a', read: false, starred: true });
     await insertOrUpdateItem(item);
