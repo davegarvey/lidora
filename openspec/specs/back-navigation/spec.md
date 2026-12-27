@@ -18,7 +18,7 @@ When an article was opened from the article list, closing it inside the app SHAL
 - **THEN** the app SHALL show the list and replace the article's history entry
 
 ### Requirement: Back closes an open overlay
-While the feed drawer, a modal or the QR scanner is open, the browser's Back SHALL close it and keep the page beneath. Closing the overlay inside the app SHALL remove its history entry.
+While the feed drawer, a modal, a More menu or the QR scanner is open, the browser's Back SHALL close it and keep the page beneath. Closing the overlay inside the app SHALL remove its history entry.
 
 #### Scenario: Back with the drawer open
 - **WHEN** the drawer is open over the list and the reader goes back

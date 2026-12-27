@@ -6,6 +6,7 @@ import { getDbStatus, onDbStatusChange } from '../db/open';
 import { relativeTime } from '../util/time';
 import { Star, CircleCheck, Plus, Sparkles, FileUp } from 'lucide-solid';
 import { CircleIcon, CircleCheckIcon } from './Icons';
+import { PullToRefresh } from './PullToRefresh';
 import { RiverHeader } from './RiverHeader';
 import { riverListState, sameRiverListState, type RiverListState } from './river-state';
 
@@ -198,6 +199,7 @@ export function River() {
 
   return (
     <main class="river" id="article-list" ref={containerRef} onScroll={(e) => { setScrolled(e.currentTarget.scrollTop > 0); ctx.noteListInput('scroll'); ctx.recomputeArrivalsAbove(); }} onMouseLeave={() => ctx.setState({ focusedIndex: -1 })} onMouseMove={() => { mouseMoved = true; lastMouseMoveTime = performance.now(); }}>
+      <PullToRefresh scroller={() => containerRef} />
       <RiverHeader scrolled={scrolled()} />
       <div class="river-inner">
         <Show when={listState().kind === 'items'} fallback={
@@ -241,6 +243,9 @@ export function River() {
                   <div class="meta">
                     <span class="source">{ctx.feedMap().get(item.feedId)?.title ?? ''}</span>
                     <span class="time">{relativeTime(item.publishedAt, now())}</span>
+                    <Show when={item.starred}>
+                      <span class="starred-mark" role="img" aria-label="Starred"><Star size={12} fill="currentColor" /></span>
+                    </Show>
                   </div>
                   <h3 class="title">
                     {item.title}

@@ -11,6 +11,24 @@ export interface DiscoveredFeed {
 }
 
 /**
+ * Turn what someone typed into an http(s) URL, adding `https://` when the
+ * scheme is missing. Returns null when it cannot be a site address.
+ */
+export function normaliseFeedAddress(input: string): string | null {
+  const raw = input.trim();
+  const hasScheme = /^[a-z][a-z0-9+.-]*:\/\//i.test(raw);
+  const address = hasScheme ? raw : `https://${raw}`;
+  try {
+    const url = new URL(address);
+    if (url.protocol !== 'http:' && url.protocol !== 'https:') return null;
+    if (!hasScheme && (!url.hostname.includes('.') || url.username || url.password)) return null;
+    return address;
+  } catch {
+    return null;
+  }
+}
+
+/**
  * Discover a feed from an arbitrary URL. Try parsing the URL as a feed
  * first; if that fails, fetch the page and look for
  * `<link rel="alternate" type="application/rss+xml">` (or atom+xml).

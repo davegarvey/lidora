@@ -1,6 +1,7 @@
 import { Show } from 'solid-js';
 import { ChartNoAxesCombined, CircleDot, Lightbulb, MoreHorizontal, Newspaper, PanelLeft, Plus, RefreshCw, Search, Settings, Star } from 'lucide-solid';
 import { useApp } from '../state';
+import { pushEntry } from '../routing';
 import { refreshActionLabel } from '../feeds/scope';
 import { ActionMenu, type MenuAction } from './ActionMenu';
 import { LibraryActivity } from './LibraryActivity';
@@ -17,7 +18,7 @@ export function BottomBar() {
   const closeDrawer = () => ctx.setState({ sidebarOpen: false });
 
   const showArticles = () => {
-    history.pushState(null, '', '/');
+    pushEntry(null, '/');
     ctx.setState({ view: 'river', settingsPath: null, sidebarOpen: false });
   };
 

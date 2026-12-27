@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { SWIPE, swipeDirection, isVerticalDominant, clampTranslate } from '../src/util/swipe';
+import { PULL, SWIPE, pullDistance, swipeDirection, isVerticalDominant, clampTranslate } from '../src/util/swipe';
 
 describe('swipeDirection', () => {
   it('returns +1 (next) for a leftward swipe past the commit threshold', () => {
@@ -45,5 +45,17 @@ describe('clampTranslate', () => {
     expect(clampTranslate(500)).toBe(SWIPE.CLAMP);
     expect(clampTranslate(40)).toBe(40);
     expect(clampTranslate(-40)).toBe(-40);
+  });
+});
+
+describe('pullDistance', () => {
+  it('stays at rest inside the dead zone and for upward motion', () => {
+    expect(pullDistance(SWIPE.DEAD_ZONE)).toBe(0);
+    expect(pullDistance(-50)).toBe(0);
+  });
+
+  it('follows the finger with resistance up to the clamp', () => {
+    expect(pullDistance(SWIPE.DEAD_ZONE + 60)).toBe(30);
+    expect(pullDistance(1000)).toBe(PULL.CLAMP);
   });
 });

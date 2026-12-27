@@ -8,7 +8,7 @@ import { usesCollapsedFeedNavigation } from '../desktopLayout';
 import type { Feed } from '../db/types';
 import { feedsMatchingTags, refreshActionLabel } from '../feeds/scope';
 
-export function Sidebar(props: { onNavigate?: () => void }) {
+export function Sidebar(props: { onNavigate?: () => void; onSwipeStart?: (event: PointerEvent) => void }) {
   const ctx = useApp();
 
   const selectAll = () => {
@@ -86,7 +86,7 @@ export function Sidebar(props: { onNavigate?: () => void }) {
   };
 
   return (
-    <nav class="sidebar" aria-label="Feeds" data-collapsed={String(collapsed())}>
+    <nav class="sidebar" aria-label="Feeds" onPointerDown={props.onSwipeStart} data-collapsed={String(collapsed())}>
       <Show when={!collapsed()}>
         <div class="sidebar-header">
           <a class="sidebar-wordmark" href="/" title="Lidora">lidora</a>
@@ -182,11 +182,11 @@ export function Sidebar(props: { onNavigate?: () => void }) {
           </button>
           <button
             class="sidebar-action"
-            title="Search / Command palette"
+            title="Search (/)"
             onClick={() => ctx.openModal({ kind: 'palette' })}
           >
             <Search size={16} />
-            <span>Palette</span>
+            <span>Search</span>
           </button>
           <button
             class={`sidebar-action ${ctx.state.view === 'settings' ? 'active' : ''}`}
@@ -256,7 +256,7 @@ export function Sidebar(props: { onNavigate?: () => void }) {
             </Show>
           </div>
           <div class="collapsed-actions-bottom" onClick={(e) => e.stopPropagation()}>
-            <button class="collapsed-action" title="Search / Command palette" onClick={() => ctx.openModal({ kind: 'palette' })}>
+            <button class="collapsed-action" title="Search (/)" aria-label="Search" onClick={() => ctx.openModal({ kind: 'palette' })}>
               <Search size={20} />
             </button>
             <button

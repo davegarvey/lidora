@@ -2,6 +2,7 @@ import { createEffect, createSignal, onMount, onCleanup, Show, type JSX } from '
 import { AppProvider, useApp } from './state';
 import { hashId, historyState, isStatsPath, itemIdFromHistoryState, parseItemIdFromUrl, parseSettingsPath, sameListScope } from './routing';
 import { createOverlayHistory, useBackToClose } from './overlayHistory';
+import { startDrawerSwipe } from './util/drawerSwipe';
 import { isNarrowViewport } from './desktopLayout';
 import { navigateReaderByOffset } from './readerNavigation';
 import { BottomBar } from './components/BottomBar';
@@ -211,6 +212,11 @@ function Shell() {
     window.removeEventListener('popstate', onPop);
   });
 
+  const onDrawerSwipe = (event: PointerEvent) => {
+    const drawer = document.querySelector<HTMLElement>('.sidebar');
+    if (drawer && ctx.state.sidebarOpen && isNarrowViewport()) startDrawerSwipe(event, drawer, () => ctx.setState({ sidebarOpen: false }));
+  };
+
   const reading = () => ctx.state.view === 'reading';
   const stats = () => ctx.state.view === 'stats';
   const settingsOpen = () => ctx.state.view === 'settings';
@@ -243,9 +249,10 @@ function Shell() {
       </Show>
       <BottomBar />
       <span class="sr-only" role="status" aria-live="polite" aria-atomic="true">{ctx.pendingAnnouncement()}</span>
-      <Sidebar onNavigate={() => ctx.setState({ sidebarOpen: false })} />
+      <Sidebar onNavigate={() => ctx.setState({ sidebarOpen: false })} onSwipeStart={onDrawerSwipe} />
       <div
         class="sidebar-backdrop"
+        onPointerDown={onDrawerSwipe}
         onClick={() => ctx.setState({ sidebarOpen: false })}
       />
       <Show when={!stats() && !settingsOpen()}>

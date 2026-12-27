@@ -299,23 +299,20 @@ export async function toggleStar(id: string): Promise<void> {
 export async function searchItems(query: string, limit = 50, signal?: AbortSignal): Promise<Item[]> {
   const db = await getDb();
   const q = query.toLowerCase();
-  const results: Item[] = [];
+  const titleMatches: Item[] = [];
+  const excerptMatches: Item[] = [];
   let cursor = await db
     .transaction('items', 'readonly')
-    .store.index('by-feed-published')
+    .store.index('by-published')
     .openCursor(null, 'prev');
-  while (cursor && results.length < limit) {
+  while (cursor && titleMatches.length < limit) {
     if (signal?.aborted) return [];
     const v = cursor.value;
-    if (
-      v.title.toLowerCase().includes(q) ||
-      v.excerpt.toLowerCase().includes(q)
-    ) {
-      results.push(v);
-    }
+    if (v.title.toLowerCase().includes(q)) titleMatches.push(v);
+    else if (excerptMatches.length < limit && v.excerpt.toLowerCase().includes(q)) excerptMatches.push(v);
     cursor = await cursor.continue();
   }
-  return results;
+  return [...titleMatches, ...excerptMatches].slice(0, limit);
 }
 
 export async function deleteItemsByFeed(feedId: string): Promise<void> {

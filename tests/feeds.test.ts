@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { isPartialFeedContent, parseFeed, firstImgSrc } from '../src/feeds/parse';
-import { findAlternateFeeds } from '../src/feeds/discover';
+import { findAlternateFeeds, normaliseFeedAddress } from '../src/feeds/discover';
 
 const RSS_SAMPLE = `<?xml version="1.0"?>
 <rss version="2.0">
@@ -158,6 +158,21 @@ describe('isPartialFeedContent', () => {
     expect(isPartialFeedContent('<p>Full body</p><a href="/related">Related story</a>')).toBe(false);
     expect(isPartialFeedContent('<p>Full body</p><a href="/related">Read more</a>', 'https://example.com/story')).toBe(false);
     expect(isPartialFeedContent('<p>Full body</p><a href="https://example.com/source">Source</a>', 'https://example.com/story')).toBe(false);
+  });
+});
+
+describe('normaliseFeedAddress', () => {
+  it.each([
+    ['example.com', 'https://example.com'],
+    ['  blog.example.com/feed.xml ', 'https://blog.example.com/feed.xml'],
+    ['http://example.com/rss', 'http://example.com/rss'],
+    ['HTTPS://example.com', 'HTTPS://example.com'],
+  ])('accepts %s', (input, expected) => {
+    expect(normaliseFeedAddress(input)).toBe(expected);
+  });
+
+  it.each(['', 'h', 'not a site', 'ftp://example.com', 'mailto:me@example.com', 'javascript:alert(1)'])('rejects %j', (input) => {
+    expect(normaliseFeedAddress(input)).toBeNull();
   });
 });
 
