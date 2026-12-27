@@ -1,3 +1,4 @@
+import { useBackToClose } from '../overlayHistory';
 import { Show, createSignal, onMount, onCleanup } from 'solid-js';
 import { X } from 'lucide-solid';
 import { useApp } from '../state';
@@ -7,6 +8,7 @@ import { pairingErrorMessage } from '../sync/pairing';
 type ScanState = 'scanning' | 'pairing' | 'error';
 
 export function QrScannerOverlay(props: { onClose: (paired?: boolean) => void; onText?: (text: string) => boolean }) {
+  useBackToClose(() => true, () => props.onClose());
   const ctx = useApp();
   const [state, setState] = createSignal<ScanState>('scanning');
   const [errorMsg, setErrorMsg] = createSignal('');
