@@ -10,7 +10,7 @@ import { listRecentFeedReadSamples } from './db/feed-ranking';
 import { rankForYou, smoothFeedReadRates } from './articles/feedRanking';
 import type { FeedRankingFeedback } from './articles/feedRanking';
 import { pairingErrorMessage } from './sync/pairing';
-import { writeItemHistory, parseItemIdFromUrl, hashId, isStatsPath, itemIdFromHistoryState, parseSettingsPath, settingsUrl } from './routing';
+import { leaveEntries, pushEntry, readerDepth, writeItemHistory, parseItemIdFromUrl, hashId, isStatsPath, itemIdFromHistoryState, parseSettingsPath, settingsUrl } from './routing';
 import type { SettingsSection } from './routing';
 import { getMeta, setMeta } from './db/meta';
 import { reconcileItemFlags } from './db/flags';
@@ -177,7 +177,7 @@ export interface AppContext {
   clearTags: () => void;
   toggleStarFilter: () => void;
   openItem: (item: Item, replace?: boolean) => Promise<void>;
-  closeReading: () => Promise<void>;
+  closeReading: (fromHistory?: boolean) => Promise<void>;
   pendingUpdateLabel: () => string | null;
   pendingAnnouncement: () => string;
   arrivalsAbove: () => number;
@@ -713,14 +713,14 @@ export const AppProvider: ParentComponent = (props) => {
   };
 
   const setRiverScope = (feedId: string | null) => {
-    if (state.view === 'stats' || state.view === 'settings') history.pushState(null, '', '/');
+    if (state.view === 'stats' || state.view === 'settings') pushEntry(null, '/');
     const view = viewAfterScopeChange(state.view, typeof window === 'undefined' ? 0 : window.innerWidth);
     setState({ riverScope: feedId, activeTags: feedId === null ? [] : state.activeTags, focusedIndex: -1, view });
   };
 
   const openStats = () => {
     const hadRiverSelection = state.riverScope !== null || state.activeTags.length > 0;
-    if (state.view !== 'stats') history.pushState(null, '', '/stats');
+    if (state.view !== 'stats') pushEntry(null, '/stats');
     setState({
       view: 'stats',
       riverScope: null,
@@ -739,7 +739,7 @@ export const AppProvider: ParentComponent = (props) => {
       return;
     }
     const focused = state.view === 'river' ? items()[state.focusedIndex] : undefined;
-    history.pushState(OPEN_SETTINGS_STATE, '', settingsUrl(section));
+    pushEntry(OPEN_SETTINGS_STATE, settingsUrl(section));
     setState({
       view: 'settings',
       settingsPath: section,
@@ -753,12 +753,12 @@ export const AppProvider: ParentComponent = (props) => {
     if (state.view !== 'settings') return;
     if (section === null) {
       if (historyFlag('settingsListBelow')) {
-        history.back();
+        leaveEntries(1);
         return;
       }
       history.replaceState({ settingsFromApp: historyFlag('settingsFromApp') }, '', settingsUrl(null));
     } else if (isNarrowViewport() && state.settingsPath === null) {
-      history.pushState({ settingsFromApp: historyFlag('settingsFromApp'), settingsListBelow: true }, '', settingsUrl(section));
+      pushEntry({ settingsFromApp: historyFlag('settingsFromApp'), settingsListBelow: true }, settingsUrl(section));
     } else {
       history.replaceState({ settingsFromApp: historyFlag('settingsFromApp') }, '', settingsUrl(section));
     }
@@ -768,7 +768,7 @@ export const AppProvider: ParentComponent = (props) => {
   const closeSettings = () => {
     if (state.view !== 'settings') return;
     if (historyFlag('settingsFromApp')) {
-      history.back();
+      leaveEntries(1);
       return;
     }
     history.replaceState(null, '', '/');
@@ -776,7 +776,7 @@ export const AppProvider: ParentComponent = (props) => {
   };
 
   const toggleTag = (tag: string) => {
-    if (state.view === 'stats' || state.view === 'settings') history.pushState(null, '', '/');
+    if (state.view === 'stats' || state.view === 'settings') pushEntry(null, '/');
     const view = viewAfterScopeChange(state.view, typeof window === 'undefined' ? 0 : window.innerWidth);
     const current = state.activeTags;
     const idx = current.indexOf(tag);
@@ -804,8 +804,10 @@ export const AppProvider: ParentComponent = (props) => {
   const openItem = async (item: Item, replace = false) => {
     idleJump.cancel();
     const idx = items().findIndex((i) => i.id === item.id);
+    const depth = replace || state.view === 'reading' ? readerDepth() : 0;
+    const listBelow = state.view === 'river' || depth > 0;
     setState({ view: 'reading', currentItem: item, sidebarOpen: false, returnToItemId: item.id, focusedIndex: idx });
-    writeItemHistory(item, replace);
+    writeItemHistory(item, replace, replace || !listBelow ? depth : depth + 1);
     if (!item.read) {
       await markReadAndSync(item, true);
     }
@@ -815,11 +817,15 @@ export const AppProvider: ParentComponent = (props) => {
     }
   };
 
-  const closeReading = async () => {
+  const closeReading = async (fromHistory = false) => {
     const previous = items();
     const openedId = state.currentItem?.id;
     setState({ view: 'river', currentItem: null, returnToItemId: null });
-    history.replaceState(null, '', '/');
+    if (!fromHistory) {
+      const depth = readerDepth();
+      if (depth > 0) leaveEntries(depth);
+      else history.replaceState(null, '', '/');
+    }
     try {
       await reloadItems(true);
       if (openedId) {
