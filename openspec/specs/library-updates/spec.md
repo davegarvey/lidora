@@ -131,7 +131,7 @@ For additions alone, the action SHALL read `Show N new` and count distinct eligi
 - **THEN** the action SHALL read `Show updates`
 
 ### Requirement: Explicit actions publish current results
-Explicit refresh, a new feed/filter selection, initial hydration and an empty list SHALL publish current results regardless of the automatic-arrival preference. Show SHALL publish the newest complete candidate, reveal the list from the top without smooth scrolling, and preserve later in-flight invalidations. Explicit refresh SHALL preserve the visible article anchor and keyboard focus by ID where eligible, falling back to the nearest surviving neighbour.
+Explicit refresh, a new feed/filter selection, initial hydration and an empty list SHALL publish current results regardless of the automatic-arrival preference. Show SHALL publish the newest complete candidate, reveal the list from the top without smooth scrolling, and preserve later in-flight invalidations. Explicit refresh SHALL preserve keyboard focus by ID where eligible, falling back to the nearest surviving neighbour.
 
 #### Scenario: User selects Show
 - **WHEN** the user activates `Show N new` or `Show updates`
@@ -147,7 +147,7 @@ Explicit refresh, a new feed/filter selection, initial hydration and an empty li
 #### Scenario: User explicitly refreshes
 - **WHEN** an explicit refresh completes
 - **THEN** its final result SHALL be published without a second Show action
-- **AND** the visible anchor and keyboard-focused article SHALL be preserved where eligible
+- **AND** the visible anchor, if the list is scrolled away from the top, and the keyboard-focused article SHALL be preserved where eligible
 
 #### Scenario: Empty list or new selection
 - **WHEN** an empty list receives eligible data or the user changes feed or filters
@@ -256,6 +256,17 @@ When the preference is `Go to top` and an automatic publication leaves added art
 - **THEN** the article SHALL NOT be interrupted
 - **AND** the pending scroll SHALL be cancelled, so the list SHALL NOT scroll to the top on return
 - **AND** the go-to-top action SHALL be available in the list header
+
+### Requirement: Explicit actions leave the list in a predictable position
+Explicit refresh SHALL keep the list at the top when it is already there, and SHALL otherwise preserve the visible article anchor, falling back to the nearest surviving neighbour. A new feed or tag selection SHALL show its list from the top.
+
+#### Scenario: Explicit refresh from the top finds new articles
+- **WHEN** an explicit refresh completes while the list is at the top
+- **THEN** the list SHALL remain at the top with the new articles visible
+
+#### Scenario: Feed or tag selection changes after scrolling
+- **WHEN** the user scrolls the list and then selects another feed, tag or `all`
+- **THEN** the new list SHALL be shown from the top without smooth scrolling
 
 ### Requirement: Long lists redraw only what changed
 When a reload returns an article whose presented content is unchanged, the client SHALL keep its existing row. Browsers that support scroll anchoring SHALL skip layout and painting of rows away from the viewport. Neither behaviour SHALL alter the article shown on return from reading, the reader's scroll position or the position of the keyboard selection.

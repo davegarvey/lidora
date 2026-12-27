@@ -114,6 +114,18 @@ describe('openItemForReading', () => {
     expect(extractArticle).not.toHaveBeenCalled();
   });
 
+  it('announces extraction only when the full article has to be fetched', async () => {
+    extractArticle.mockResolvedValue({ html: '<p>Extracted</p>' });
+    await bulkUpsertItems([makeInput()]);
+    const onExtracting = vi.fn();
+
+    await openItemForReading('f1::g1', onExtracting);
+    expect(onExtracting).toHaveBeenCalledOnce();
+
+    await openItemForReading('f1::g1', onExtracting);
+    expect(onExtracting).toHaveBeenCalledOnce();
+  });
+
   it('falls back to the excerpt and stores nothing when extraction fails', async () => {
     await bulkUpsertItems([makeInput()]);
     extractArticle.mockResolvedValue(null);

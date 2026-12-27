@@ -522,6 +522,7 @@ export const AppProvider: ParentComponent = (props) => {
   };
 
   let reloadItemsPromise: Promise<void> | null = null;
+  let publishedSelection: string | null = null;
   let finishFrameWait: (() => void) | null = null;
   onCleanup(() => finishFrameWait?.());
   const reloadItems = async (background = false) => {
@@ -568,6 +569,8 @@ export const AppProvider: ParentComponent = (props) => {
         const riverBounds = river?.getBoundingClientRect();
         const topbar = document.querySelector<HTMLElement>('.topbar');
         const topbarBottom = topbar && getComputedStyle(topbar).display !== 'none' ? topbar.getBoundingClientRect().bottom : 0;
+        const selection = JSON.stringify([scope, tags]);
+        const selectionChanged = publishedSelection !== null && publishedSelection !== selection;
         const riverTop = riverBounds ? Math.max(riverBounds.top, topbarBottom) : topbarBottom;
         const anchor = visibleRows.find((row) => row.getBoundingClientRect().bottom > riverTop);
         const anchorId = anchor?.dataset.itemId;
@@ -594,8 +597,9 @@ export const AppProvider: ParentComponent = (props) => {
           if (!pendingLabel) candidateItems = null;
         } else {
           const automatic = background && revision > forcePublishThrough && current.length > 0 && arrivalsMode() !== 'wait';
-          const riverAtTop = (river?.scrollTop ?? 0) <= 0;
+          const revealTop = selectionChanged || (river?.scrollTop ?? 0) <= 0;
           setItems(reuseUnchangedRecords(storedItems(), result.items));
+          publishedSelection = selection;
           candidateItems = null;
           updatePendingLabel(null);
           const unseenBefore = unseenArrivals.size;
@@ -603,14 +607,18 @@ export const AppProvider: ParentComponent = (props) => {
           else clearArrivals();
           const addedArrivals = unseenArrivals.size > unseenBefore;
           const resultIds = new Set(result.items.map((item) => item.id));
-          let restoreAnchorId = anchorId && resultIds.has(anchorId) && !(automatic && riverAtTop) ? anchorId : undefined;
-          if (!restoreAnchorId && !(automatic && riverAtTop) && previousAnchorIndex >= 0) {
+          let restoreAnchorId = anchorId && resultIds.has(anchorId) && !revealTop ? anchorId : undefined;
+          if (!restoreAnchorId && !revealTop && previousAnchorIndex >= 0) {
             for (let distance = 1; distance < previousList.length && !restoreAnchorId; distance += 1) {
               for (const neighborIndex of [previousAnchorIndex - distance, previousAnchorIndex + distance]) {
                 const neighbor = previousList[neighborIndex];
                 if (neighbor && resultIds.has(neighbor.id)) { restoreAnchorId = neighbor.id; break; }
               }
             }
+          }
+          if (selectionChanged && river) {
+            ignoreScrollInputUntil = Date.now() + 150;
+            river.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
           }
           const previousFocusIndex = focusedId ? previousList.findIndex((item) => item.id === focusedId) : -1;
           let restoreFocusId = focusedId && resultIds.has(focusedId) ? focusedId : undefined;
