@@ -3,7 +3,7 @@ import { convertV4MiniflareOptions, Miniflare } from 'miniflare';
 import * as esbuild from 'esbuild';
 import { createHash } from 'node:crypto';
 import path from 'path';
-import { chunkItemRows, hostLanes, MAX_INSERT_CHUNK_BYTES } from '../server/feed-poller';
+import { chunkItemRows, hostLanes, MAX_INSERT_CHUNK_BYTES, POLL_RUN_SLACK_MS } from '../server/feed-poller';
 import { MAX_POLLED_FEEDS_PER_ACCOUNT } from '../server/poll-registry';
 import { applyPollMigration } from './poll-db';
 
@@ -237,7 +237,7 @@ describe('server feed polling', () => {
       expect(after?.body_hash).toBe(first?.body_hash);
       expect(after?.last_status).toBe(200);
       expect(after?.failures).toBe(0);
-      expect(after!.next_poll_at).toBeGreaterThanOrEqual(before + 30 * 60_000);
+      expect(after!.next_poll_at).toBeGreaterThanOrEqual(before + 29 * 60_000);
     } finally {
       await mf.dispose();
     }
@@ -636,21 +636,21 @@ describe('server feed polling', () => {
         return { rate: row!.post_rate, wait: row!.next_poll_at - row!.updated_at };
       };
 
-      expect((await poll()).wait).toBe(1.5 * hour);
+      expect((await poll()).wait).toBe(1.5 * hour - POLL_RUN_SLACK_MS);
       await db.prepare('UPDATE polled_feeds SET unchanged_streak = 5').run();
       const unchanged = await poll();
-      expect(unchanged.wait).toBe(6 * hour);
+      expect(unchanged.wait).toBe(6 * hour - POLL_RUN_SLACK_MS);
 
       body = rss([...quiet, post('resurfaced', 20 * day)]);
       etag = '"v2"';
       const resurfaced = await poll();
-      expect(resurfaced.wait).toBe(6 * hour);
+      expect(resurfaced.wait).toBe(6 * hour - POLL_RUN_SLACK_MS);
       expect(resurfaced.rate).toBeCloseTo(unchanged.rate, 3);
 
       body = rss([...quiet, post('new', 60_000)]);
       etag = '"v3"';
       const active = await poll();
-      expect(active.wait).toBe(1.5 * hour);
+      expect(active.wait).toBe(1.5 * hour - POLL_RUN_SLACK_MS);
       expect(active.rate).toBeGreaterThan(unchanged.rate);
     } finally {
       await mf.dispose();
