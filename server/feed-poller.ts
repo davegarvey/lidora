@@ -15,10 +15,9 @@
 import { sha256Hex } from './sync/tokens';
 import { fetchFeedCached, validateUpstreamUrl } from './fetch';
 import { parseFeed, type ParsedItem } from '../src/feeds/parse';
+import { POLL_MIN_INTERVAL_MS, countNewPosts, initialPostRate, pollDelayMs, updatePostRate, type PostRate } from './poll-schedule';
 import { MAX_POLLED_FEEDS_PER_ACCOUNT, URL_CHUNK_SIZE, chunk, registerStatement } from './poll-registry';
 
-export const POLL_INTERVAL_MS = 30 * 60_000;
-export const POLL_MAX_INTERVAL_MS = 12 * 60 * 60_000;
 export const POLL_RETRY_MAX_MS = 24 * 60 * 60_000;
 export const POLL_DEFER_MIN_MS = 60_000;
 export const ACTIVE_ACCOUNT_WINDOW_SECONDS = 14 * 24 * 60 * 60;
@@ -45,7 +44,9 @@ interface DueFeed {
   redirect_url: string | null;
   redirect_observations: number;
   body_hash: string | null;
+  post_rate: number | null;
   unchanged_streak: number;
+  post_rate_at: number | null;
 }
 
 type PollOutcome = 'updated' | 'unchanged' | 'redirected' | 'deferred' | 'failed';
@@ -87,13 +88,22 @@ export function parsePollBatch(raw: string | undefined): number {
 }
 
 export function failureDelayMs(failures: number, retryAfterMs: number | undefined): number {
-  const backoff = Math.min(POLL_INTERVAL_MS * 2 ** Math.max(0, failures - 1), POLL_RETRY_MAX_MS);
+  const backoff = Math.min(POLL_MIN_INTERVAL_MS * 2 ** Math.max(0, failures - 1), POLL_RETRY_MAX_MS);
   return Math.min(Math.max(backoff, retryAfterMs ?? 0), POLL_RETRY_MAX_MS);
 }
 
-export function adaptivePollDelayMs(unchangedStreak: number): number {
-  const clamped = Math.min(Math.max(0, unchangedStreak), 5);
-  return Math.min(POLL_INTERVAL_MS * 2 ** clamped, POLL_MAX_INTERVAL_MS);
+interface PollPace {
+  rate: PostRate;
+  unchangedStreak: number;
+}
+
+function nextPace(feed: DueFeed, newPosts: number, now: number): PollPace {
+  return {
+    rate: feed.post_rate === null || feed.post_rate_at === null
+      ? initialPostRate([], now)
+      : updatePostRate({ daily: feed.post_rate, at: feed.post_rate_at }, newPosts, now),
+    unchangedStreak: newPosts > 0 ? 0 : feed.unchanged_streak + 1,
+  };
 }
 
 function freshUntilDelayMs(headers: Headers, now: number): number {
@@ -154,7 +164,7 @@ function scheduleStatement(
     failures: number;
     status: number;
     bodyHash?: string;
-    unchangedStreak?: number;
+    pace?: PollPace;
   },
   now: number,
 ): D1PreparedStatement {
@@ -163,6 +173,8 @@ function scheduleStatement(
       `UPDATE polled_feeds
        SET etag = ?, last_modified = ?, next_poll_at = ?, failures = ?, last_status = ?, updated_at = ?,
            body_hash = COALESCE(?, body_hash),
+           post_rate = COALESCE(?, post_rate),
+           post_rate_at = COALESCE(?, post_rate_at),
            unchanged_streak = COALESCE(?, unchanged_streak)
        WHERE feed_url = ?`,
     )
@@ -174,7 +186,9 @@ function scheduleStatement(
       fields.status,
       now,
       fields.bodyHash ?? null,
-      fields.unchangedStreak ?? null,
+      fields.pace?.rate.daily ?? null,
+      fields.pace?.rate.at ?? null,
+      fields.pace?.unchangedStreak ?? null,
       feedUrl,
     );
 }
@@ -243,7 +257,7 @@ async function migrateConfirmedFeedUrl(
       `INSERT INTO polled_feeds (feed_url, etag, last_modified, next_poll_at, failures, last_status, updated_at)
        VALUES (?, ?, ?, ?, 0, 200, ?)
        ON CONFLICT (feed_url) DO NOTHING`,
-    ).bind(newUrl, validators.etag, validators.lastModified, now + POLL_INTERVAL_MS, now),
+    ).bind(newUrl, validators.etag, validators.lastModified, now + POLL_MIN_INTERVAL_MS, now),
     pollDb.prepare(
       `INSERT OR IGNORE INTO polled_items
          (feed_url, guid, title, link, author, published_at, excerpt, html, thumbnail, first_seen_at)
@@ -315,7 +329,7 @@ async function pollFeed(syncDb: D1Database, pollDb: D1Database, feed: DueFeed, n
 
   if (response.status === 304) {
     const wait = retryAfterMs(response.headers, 'X-Lidora-Retry-After') ?? 0;
-    const nextStreak = feed.unchanged_streak + 1;
+    const pace = nextPace(feed, 0, now);
     const freshDelay = freshUntilDelayMs(response.headers, now);
     return {
       outcome: feedUrl === feed.feed_url ? 'unchanged' : 'redirected',
@@ -323,10 +337,10 @@ async function pollFeed(syncDb: D1Database, pollDb: D1Database, feed: DueFeed, n
       scheduleStmt: scheduleStatement(pollDb, feedUrl, {
         etag: feed.etag,
         lastModified: feed.last_modified,
-        nextPollAt: now + Math.max(adaptivePollDelayMs(nextStreak), wait, freshDelay),
+        nextPollAt: now + Math.max(pollDelayMs(pace.rate.daily, pace.unchangedStreak), wait, freshDelay),
         failures: 0,
         status: 304,
-        unchangedStreak: nextStreak,
+        pace,
       }, now),
     };
   }
@@ -376,17 +390,17 @@ async function pollFeed(syncDb: D1Database, pollDb: D1Database, feed: DueFeed, n
   const wait = retryAfterMs(response.headers, 'X-Lidora-Retry-After') ?? 0;
   const freshDelay = freshUntilDelayMs(response.headers, now);
   if (feedUrl === feed.feed_url && bodyHash === feed.body_hash) {
-    const nextStreak = feed.unchanged_streak + 1;
+    const pace = nextPace(feed, 0, now);
     return {
       outcome: 'unchanged',
       inserted: 0,
       scheduleStmt: scheduleStatement(pollDb, feedUrl, {
         etag: response.headers.get('ETag'),
         lastModified: response.headers.get('Last-Modified'),
-        nextPollAt: now + Math.max(adaptivePollDelayMs(nextStreak), wait, freshDelay),
+        nextPollAt: now + Math.max(pollDelayMs(pace.rate.daily, pace.unchangedStreak), wait, freshDelay),
         failures: 0,
         status: 200,
-        unchangedStreak: nextStreak,
+        pace,
       }, now),
     };
   }
@@ -415,52 +429,40 @@ async function pollFeed(syncDb: D1Database, pollDb: D1Database, feed: DueFeed, n
 
   const chunks = chunkItemRows(newItems);
   if (chunks.length === 0) {
-    const nextStreak = feed.unchanged_streak + 1;
+    const pace = nextPace(feed, 0, now);
     return {
       outcome: feedUrl === feed.feed_url ? 'updated' : 'redirected',
       inserted: 0,
       scheduleStmt: scheduleStatement(pollDb, feedUrl, {
         etag: response.headers.get('ETag'),
         lastModified: response.headers.get('Last-Modified'),
-        nextPollAt: now + Math.max(adaptivePollDelayMs(nextStreak), wait, freshDelay),
+        nextPollAt: now + Math.max(pollDelayMs(pace.rate.daily, pace.unchangedStreak), wait, freshDelay),
         failures: 0,
         status: 200,
         bodyHash,
-        unchangedStreak: nextStreak,
+        pace,
       }, now),
     };
   }
 
+  const pace = feed.post_rate === null
+    ? { rate: initialPostRate(candidateItems.map((item) => item.publishedAt), now), unchangedStreak: 0 }
+    : nextPace(feed, countNewPosts(newItems.map((item) => item.publishedAt), now - ITEM_RETENTION_MS), now);
   const results = await pollDb.batch([
     ...chunks.map((rows) => insertItemsStatement(pollDb, feedUrl, rows, now)),
     scheduleStatement(pollDb, feedUrl, {
       etag: response.headers.get('ETag'),
       lastModified: response.headers.get('Last-Modified'),
-      nextPollAt: now + Math.max(adaptivePollDelayMs(0), wait, freshDelay),
+      nextPollAt: now + Math.max(pollDelayMs(pace.rate.daily, pace.unchangedStreak), wait, freshDelay),
       failures: 0,
       status: 200,
       bodyHash,
-      unchangedStreak: 0,
+      pace,
     }, now),
   ]);
   const inserted = results
     .slice(0, chunks.length)
     .reduce((sum, result) => sum + (result.meta?.changes ?? 0), 0);
-  if (inserted === 0) {
-    const nextStreak = feed.unchanged_streak + 1;
-    return {
-      outcome: feedUrl === feed.feed_url ? 'updated' : 'redirected',
-      inserted: 0,
-      scheduleStmt: scheduleStatement(pollDb, feedUrl, {
-        etag: response.headers.get('ETag'),
-        lastModified: response.headers.get('Last-Modified'),
-        nextPollAt: now + Math.max(adaptivePollDelayMs(nextStreak), wait, freshDelay),
-        failures: 0,
-        status: 200,
-        unchangedStreak: nextStreak,
-      }, now),
-    };
-  }
   return { outcome: feedUrl === feed.feed_url ? 'updated' : 'redirected', inserted };
 }
 
@@ -595,7 +597,9 @@ export async function pollFeeds(syncDb: D1Database, pollDb: D1Database, options:
   const startedAt = now();
   const due = await pollDb
     .prepare(
-      `SELECT feed_url, etag, last_modified, failures, redirect_url, redirect_observations, body_hash, unchanged_streak FROM polled_feeds
+      `SELECT feed_url, etag, last_modified, failures, redirect_url, redirect_observations, body_hash,
+              post_rate, post_rate_at, unchanged_streak
+       FROM polled_feeds
        WHERE next_poll_at <= ? AND (last_status IS NULL OR last_status != 410)
        ORDER BY next_poll_at ASC LIMIT ?`,
     )
@@ -616,7 +620,7 @@ export async function pollFeeds(syncDb: D1Database, pollDb: D1Database, options:
       `UPDATE polled_feeds SET next_poll_at = ?, updated_at = ?
        WHERE feed_url IN (SELECT value FROM json_each(?))`,
     )
-    .bind(startedAt + POLL_INTERVAL_MS, startedAt, JSON.stringify(feeds.map((feed) => feed.feed_url)))
+    .bind(startedAt + POLL_MIN_INTERVAL_MS, startedAt, JSON.stringify(feeds.map((feed) => feed.feed_url)))
     .run();
 
   const results = await runLanes(hostLanes(feeds), async (feed) => {
