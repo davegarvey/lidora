@@ -44,7 +44,7 @@ beforeEach(async () => {
   await upsertFeed({ id: 'feed', url: 'https://example.com/feed.xml', title: 'Feed', learnedIntervalMs: 3_600_000, lastFetched: Date.now() });
   await bulkUpsertItems([item('old')]);
 });
-afterEach(() => { dispose?.(); dispose = undefined; vi.restoreAllMocks(); });
+afterEach(() => { dispose?.(); dispose = undefined; vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
 async function mount() {
   dispose = render(() => <AppProvider><Probe /></AppProvider>, document.body);
@@ -105,6 +105,36 @@ describe('library update reconciliation', () => {
     await ctx.markReadAndSync(item('old'), true);
     expect(ctx.items().map(({ id }) => id)).toEqual(['new']);
     expect(ctx.pendingUpdateLabel()).toBeNull();
+  });
+
+  it('abandons a reload whose library read finishes after the provider is disposed', async () => {
+    await mount();
+    let finishRead: ((value: ReturnType<typeof result>) => void) | undefined;
+    vi.mocked(listSelectedItems).mockReturnValueOnce(new Promise((resolve) => { finishRead = resolve; }) as ReturnType<typeof listSelectedItems>);
+    const callers = [ctx.reloadItems(), ctx.reloadItems(), ctx.showPendingUpdates()];
+    dispose?.();
+    dispose = undefined;
+    vi.stubGlobal('document', undefined);
+    finishRead?.(result([item('new'), item('old')]) as Awaited<ReturnType<typeof listSelectedItems>>);
+
+    await expect(Promise.all(callers)).resolves.toEqual([undefined, undefined, undefined]);
+    expect(ctx.items().map(({ id }) => id)).toEqual(['old']);
+  });
+
+  it('releases a reload waiting for a frame when the provider is disposed', async () => {
+    await mount();
+    const frames = vi.spyOn(globalThis, 'requestAnimationFrame').mockReturnValue(1);
+    const reload = ctx.reloadItems();
+    await vi.waitFor(() => expect(frames).toHaveBeenCalled());
+    dispose?.();
+    dispose = undefined;
+    vi.stubGlobal('document', undefined);
+
+    const outcome = await Promise.race([
+      reload.then(() => 'released'),
+      new Promise((resolve) => setTimeout(() => resolve('still waiting'), 200)),
+    ]);
+    expect(outcome).toBe('released');
   });
 
   it('updates harmless metadata in place when membership and order are unchanged', async () => {
