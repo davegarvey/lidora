@@ -9,10 +9,22 @@ import { CircleIcon, CircleCheckIcon } from './Icons';
 import { RiverHeader } from './RiverHeader';
 import { riverListState, sameRiverListState, type RiverListState } from './river-state';
 
+const KEYBOARD_SETTLE_MS = 2000;
+
 export function River() {
   const ctx = useApp();
   let containerRef: HTMLDivElement | undefined;
   const [scrolled, setScrolled] = createSignal(false);
+  const [now, setNow] = createSignal(Date.now());
+  const updateNow = () => {
+    if (document.visibilityState !== 'hidden') setNow(Date.now());
+  };
+  const nowTimer = setInterval(updateNow, 60_000);
+  document.addEventListener('visibilitychange', updateNow);
+  onCleanup(() => {
+    clearInterval(nowTimer);
+    document.removeEventListener('visibilitychange', updateNow);
+  });
 
   const visibleItems = ctx.items;
 
@@ -75,6 +87,18 @@ export function River() {
     };
     el.addEventListener('wheel', onWheel, { passive: true });
     onCleanup(() => el.removeEventListener('wheel', onWheel));
+  });
+
+  createEffect(() => {
+    const el = containerRef;
+    if (!el) return;
+    const onScrollEnd = () => {
+      if (ctx.state.focusedIndex < 0 || ctx.state.focusedIndex !== lastFocusedIdx) return;
+      if (performance.now() - lastKeyboardNav > KEYBOARD_SETTLE_MS) return;
+      lastFocusedEl?.scrollIntoView({ behavior: 'auto', block: 'center' });
+    };
+    el.addEventListener('scrollend', onScrollEnd);
+    onCleanup(() => el.removeEventListener('scrollend', onScrollEnd));
   });
 
   createEffect(() => {
@@ -191,7 +215,7 @@ export function River() {
         }>
           <For each={visibleItems()}>
             {(item, idx) => (
-            <div class="swipe-container">
+            <div class="swipe-container" data-item-id={item.id} data-item-idx={idx()}>
               <div class="swipe-reveal left">
                 <CircleCheck size={22} />
               </div>
@@ -200,8 +224,6 @@ export function River() {
               </div>
               <article
                 class={`river-item ${item.read ? 'read' : 'unread'}`}
-                data-item-id={item.id}
-                data-item-idx={idx()}
                 classList={{ focused: idx() === ctx.state.focusedIndex }}
                 onPointerDown={(e) => onStart(e, item)}
                 onClick={() => {
@@ -218,7 +240,7 @@ export function River() {
                 <div class="body">
                   <div class="meta">
                     <span class="source">{ctx.feedMap().get(item.feedId)?.title ?? ''}</span>
-                    <span class="time">{relativeTime(item.publishedAt)}</span>
+                    <span class="time">{relativeTime(item.publishedAt, now())}</span>
                   </div>
                   <h3 class="title">
                     {item.title}

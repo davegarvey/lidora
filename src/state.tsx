@@ -18,7 +18,7 @@ import { addArrivals, countAbove, createIdleJump, normalizeNewArticles } from '.
 import { DEFAULT_SETTINGS, DEFAULT_STATS_SORT, SIDEBAR_WIDTH_DEFAULT, SIDEBAR_WIDTH_MAX, SIDEBAR_WIDTH_MIN } from './db/types';
 import type { AppSettings, StatsSortColumn, StatsSortDirection, StatsSortPreference, ThemePreference } from './db/types';
 import { defaultArticleListWidth, isNarrowViewport, normalizeDesktopLayoutSettings, viewAfterScopeChange } from './desktopLayout';
-import { mergePresentedRecords, pendingPresentation } from './libraryUpdates';
+import { mergePresentedRecords, reuseUnchangedRecords, pendingPresentation } from './libraryUpdates';
 
 const SETTINGS_KEY = 'settings';
 
@@ -585,13 +585,13 @@ export const AppProvider: ParentComponent = (props) => {
         if (defer) {
           candidateItems = result.items;
           const pendingLabel = pendingPresentation(current, result.items);
-          setItems(mergePresentedRecords(storedItems(), result.items));
+          setItems(reuseUnchangedRecords(storedItems(), mergePresentedRecords(storedItems(), result.items)));
           updatePendingLabel(pendingLabel);
           if (!pendingLabel) candidateItems = null;
         } else {
           const automatic = background && revision > forcePublishThrough && current.length > 0 && arrivalsMode() !== 'wait';
           const riverAtTop = (river?.scrollTop ?? 0) <= 0;
-          setItems(result.items);
+          setItems(reuseUnchangedRecords(storedItems(), result.items));
           candidateItems = null;
           updatePendingLabel(null);
           const unseenBefore = unseenArrivals.size;
