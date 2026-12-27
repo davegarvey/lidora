@@ -205,4 +205,31 @@ describe('reading view article body', () => {
       expect(time?.title).toMatch(/^First seen: /);
     });
   });
+
+  it('shows the summary while the full article is fetched, then replaces it', async () => {
+    let finish: ((value: unknown) => void) | undefined;
+    openItemForReading.mockImplementation((_id: string, onExtracting: () => void) => {
+      onExtracting();
+      return new Promise((resolve) => { finish = resolve; });
+    });
+    const ctx = contextRef.value!;
+    ctx.setState({ currentItem: { ...ctx.state.currentItem!, id: 'f1::g2', excerpt: 'Short summary' } });
+
+    await vi.waitFor(() => expect(document.querySelector('.reading-content')?.textContent).toContain('Short summary'));
+    expect(document.querySelector('.reading-content [role="status"]')?.textContent).toContain('Loading the full article');
+
+    finish?.({ bodyHtml: '<p>Full text</p>', extracted: true, extractionFailed: false });
+    await vi.waitFor(() => expect(document.querySelector('.reading-content')?.textContent).toContain('Full text'));
+    expect(document.querySelector('.reading-content')?.textContent).not.toContain('Short summary');
+    expect(document.querySelector('.reading-content [role="status"]')).toBeNull();
+  });
+
+  it('offers a labelled link to the original when the article cannot be fetched', async () => {
+    openItemForReading.mockResolvedValue({ bodyHtml: 'Short summary', extracted: false, extractionFailed: true });
+    const ctx = contextRef.value!;
+    ctx.setState({ currentItem: { ...ctx.state.currentItem!, id: 'f1::g3' } });
+
+    await vi.waitFor(() => expect(document.querySelector('.extraction-notice a')?.textContent).toContain('Read original'));
+    expect(document.querySelector('.extraction-notice a')?.getAttribute('href')).toBe('https://example.com/article');
+  });
 });

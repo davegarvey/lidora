@@ -4,7 +4,7 @@ import { createSignal, createMemo, createContext, useContext, onCleanup } from '
 import type { ParentComponent } from 'solid-js';
 import { createStore } from 'solid-js/store';
 import { listFeeds } from './db/feeds';
-import { getExistingItemIds, getItem, listForYouCandidates, listSelectedItems, markRead, toggleStar as dbToggleStar } from './db/items';
+import { ARTICLE_LIST_LIMIT, getExistingItemIds, getItem, listForYouCandidates, listSelectedItems, markRead, toggleStar as dbToggleStar } from './db/items';
 import type { Feed, Item } from './db/types';
 import { listRecentFeedReadSamples } from './db/feed-ranking';
 import { rankForYou, smoothFeedReadRates } from './articles/feedRanking';
@@ -18,7 +18,7 @@ import { addArrivals, countAbove, createIdleJump, normalizeNewArticles } from '.
 import { DEFAULT_SETTINGS, DEFAULT_STATS_SORT, SIDEBAR_WIDTH_DEFAULT, SIDEBAR_WIDTH_MAX, SIDEBAR_WIDTH_MIN } from './db/types';
 import type { AppSettings, StatsSortColumn, StatsSortDirection, StatsSortPreference, ThemePreference } from './db/types';
 import { defaultArticleListWidth, isNarrowViewport, normalizeDesktopLayoutSettings, viewAfterScopeChange } from './desktopLayout';
-import { mergePresentedRecords, pendingPresentation } from './libraryUpdates';
+import { mergePresentedRecords, reuseUnchangedRecords, pendingPresentation } from './libraryUpdates';
 
 const SETTINGS_KEY = 'settings';
 
@@ -522,6 +522,7 @@ export const AppProvider: ParentComponent = (props) => {
   };
 
   let reloadItemsPromise: Promise<void> | null = null;
+  let publishedSelection: string | null = null;
   let finishFrameWait: (() => void) | null = null;
   onCleanup(() => finishFrameWait?.());
   const reloadItems = async (background = false) => {
@@ -555,7 +556,7 @@ export const AppProvider: ParentComponent = (props) => {
         if (articleOrder === 'for-you') {
           const recentSamples = await listRecentFeedReadSamples(feeds().map((feed) => feed.id));
           if (disposed) return;
-          result.items = rankForYou(result.items, smoothFeedReadRates(recentSamples), rankingFeedback).slice(0, 500);
+          result.items = rankForYou(result.items, smoothFeedReadRates(recentSamples), rankingFeedback).slice(0, ARTICLE_LIST_LIMIT);
         }
         if (revision !== requestedRevision) continue;
         if (scope !== state.riverScope || mode !== state.readMode || starred !== state.starredOnly || articleOrder !== (settings().articleOrder ?? 'latest') || rankingFeedback !== settings().feedRankingFeedback || tags.join('\0') !== state.activeTags.join('\0')) continue;
@@ -568,6 +569,8 @@ export const AppProvider: ParentComponent = (props) => {
         const riverBounds = river?.getBoundingClientRect();
         const topbar = document.querySelector<HTMLElement>('.topbar');
         const topbarBottom = topbar && getComputedStyle(topbar).display !== 'none' ? topbar.getBoundingClientRect().bottom : 0;
+        const selection = JSON.stringify([scope, tags]);
+        const selectionChanged = publishedSelection !== null && publishedSelection !== selection;
         const riverTop = riverBounds ? Math.max(riverBounds.top, topbarBottom) : topbarBottom;
         const anchor = visibleRows.find((row) => row.getBoundingClientRect().bottom > riverTop);
         const anchorId = anchor?.dataset.itemId;
@@ -588,14 +591,15 @@ export const AppProvider: ParentComponent = (props) => {
         const defer = background && revision > forcePublishThrough && current.length > 0 && arrivalsMode() === 'wait';
         if (defer) {
           candidateItems = result.items;
-          const pendingLabel = pendingPresentation(current, result.items);
-          setItems(mergePresentedRecords(storedItems(), result.items));
+          const pendingLabel = pendingPresentation(current, result.items, ARTICLE_LIST_LIMIT);
+          setItems(reuseUnchangedRecords(storedItems(), mergePresentedRecords(storedItems(), result.items)));
           updatePendingLabel(pendingLabel);
           if (!pendingLabel) candidateItems = null;
         } else {
           const automatic = background && revision > forcePublishThrough && current.length > 0 && arrivalsMode() !== 'wait';
-          const riverAtTop = (river?.scrollTop ?? 0) <= 0;
-          setItems(result.items);
+          const revealTop = selectionChanged || (river?.scrollTop ?? 0) <= 0;
+          setItems(reuseUnchangedRecords(storedItems(), result.items));
+          publishedSelection = selection;
           candidateItems = null;
           updatePendingLabel(null);
           const unseenBefore = unseenArrivals.size;
@@ -603,14 +607,18 @@ export const AppProvider: ParentComponent = (props) => {
           else clearArrivals();
           const addedArrivals = unseenArrivals.size > unseenBefore;
           const resultIds = new Set(result.items.map((item) => item.id));
-          let restoreAnchorId = anchorId && resultIds.has(anchorId) && !(automatic && riverAtTop) ? anchorId : undefined;
-          if (!restoreAnchorId && !(automatic && riverAtTop) && previousAnchorIndex >= 0) {
+          let restoreAnchorId = anchorId && resultIds.has(anchorId) && !revealTop ? anchorId : undefined;
+          if (!restoreAnchorId && !revealTop && previousAnchorIndex >= 0) {
             for (let distance = 1; distance < previousList.length && !restoreAnchorId; distance += 1) {
               for (const neighborIndex of [previousAnchorIndex - distance, previousAnchorIndex + distance]) {
                 const neighbor = previousList[neighborIndex];
                 if (neighbor && resultIds.has(neighbor.id)) { restoreAnchorId = neighbor.id; break; }
               }
             }
+          }
+          if (selectionChanged && river) {
+            ignoreScrollInputUntil = Date.now() + 150;
+            river.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
           }
           const previousFocusIndex = focusedId ? previousList.findIndex((item) => item.id === focusedId) : -1;
           let restoreFocusId = focusedId && resultIds.has(focusedId) ? focusedId : undefined;
