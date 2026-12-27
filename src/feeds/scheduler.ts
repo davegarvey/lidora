@@ -28,7 +28,7 @@ const FEED_JITTER_WINDOW_MS = 15 * 60 * 1000;
 const PROGRESS_RECONCILE_MS = 1000;
 const PROGRESS_RECONCILE_COST_FACTOR = 4;
 const UNREACHABLE_STATUS = 0;
-export const COVERED_RECHECK_MS = 60 * 60 * 1000;
+export const ARRIVAL_RECHECK_MS = 60 * 60 * 1000;
 
 const [inFlight, setInFlight] = createSignal(0);
 const [feedErrors, setFeedErrors] = createSignal<Record<string, string>>({});
@@ -108,7 +108,7 @@ export interface RefreshOptions {
   forceAll?: boolean;
   target?: RefreshTarget;
   ignoreRetry?: boolean;
-  /** The reader has just arrived: fetch every due feed now, without jitter. */
+  /** The reader has just arrived: fetch every feed that is due or was last checked over an hour ago now, without jitter. */
   catchUp?: boolean;
 }
 
@@ -130,7 +130,8 @@ export async function refreshStaleFeeds(options: RefreshOptions = {}): Promise<v
       if (!mayRetry) return false;
     }
     if (forceAll) return true;
-    if (f.lastFetched != null && isServerCovered(f.id, now)) return catchUp && now - f.lastFetched > COVERED_RECHECK_MS;
+    if (catchUp && f.lastFetched != null && now - f.lastFetched > ARRIVAL_RECHECK_MS) return true;
+    if (f.lastFetched != null && isServerCovered(f.id, now)) return false;
     return (catchUp ? feedCadenceAt(f, now) : scheduledFeedDueAt(f, schedulerEpoch, now)) <= now;
   });
   await runRefresh(stale, { reload: !forceAll, prioritise: target === undefined && !forceAll });

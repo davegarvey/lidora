@@ -174,7 +174,7 @@ Worker Cache API entries for upstream failure cooldowns SHALL use a distinct cac
 
 ### Requirement: Derive freshness from upstream hints
 
-The freshness lifetime of a representation SHALL be the longest of 15 minutes and any upstream freshness hint, capped at 24 hours. Header hints SHALL be `Cache-Control` `s-maxage`, otherwise `max-age`, otherwise `Expires` relative to `Date`. Feed hints SHALL be the RSS `<ttl>` element in minutes and the syndication module's `sy:updatePeriod` divided by `sy:updateFrequency`. A `304` revalidation SHALL recompute freshness from its own headers and the stored body.
+The freshness lifetime of a representation SHALL be the longest of 15 minutes and any upstream freshness hint, capped at 24 hours. Header hints SHALL be `Cache-Control` `max-age`, otherwise `Expires` relative to `Date`; `s-maxage` SHALL be ignored. Feed hints SHALL be RSS `<ttl>` in minutes and `sy:updatePeriod` divided by `sy:updateFrequency`. A `304` revalidation SHALL recompute freshness from its own headers and the stored body.
 
 #### Scenario: Upstream asks for a longer lifetime
 
@@ -190,6 +190,11 @@ The freshness lifetime of a representation SHALL be the longest of 15 minutes an
 
 - **WHEN** an upstream hint is shorter than 15 minutes or longer than 24 hours
 - **THEN** the freshness lifetime SHALL be 15 minutes or 24 hours respectively
+
+#### Scenario: Publisher sets a long CDN lifetime
+
+- **WHEN** an upstream feed response has `Cache-Control: s-maxage=31536000, max-age=60` and its body gives no longer hint
+- **THEN** the representation SHALL be fresh for 15 minutes
 
 ### Requirement: Serve retained representations during transient upstream failures
 

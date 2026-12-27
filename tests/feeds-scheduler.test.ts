@@ -1007,11 +1007,11 @@ describe('server coverage', () => {
   });
 
   it('re-checks covered feeds on arrival only when last checked over an hour ago', async () => {
-    const { refreshStaleFeeds, COVERED_RECHECK_MS } = await import('../src/feeds/scheduler');
+    const { refreshStaleFeeds, ARRIVAL_RECHECK_MS } = await import('../src/feeds/scheduler');
     const { setServerCoverage, clearServerCoverage } = await import('../src/sync/coverage');
     const day = 24 * 3_600_000;
-    await upsertFeed({ id: 'polled-old', url: 'https://polled-old.example/feed.xml', title: 'O', learnedIntervalMs: day, lastFetched: Date.now() - COVERED_RECHECK_MS - 1_000 });
-    await upsertFeed({ id: 'polled-recent', url: 'https://polled-recent.example/feed.xml', title: 'R', learnedIntervalMs: 1_800_000, lastFetched: Date.now() - COVERED_RECHECK_MS + 60_000 });
+    await upsertFeed({ id: 'polled-old', url: 'https://polled-old.example/feed.xml', title: 'O', learnedIntervalMs: day, lastFetched: Date.now() - ARRIVAL_RECHECK_MS - 1_000 });
+    await upsertFeed({ id: 'polled-recent', url: 'https://polled-recent.example/feed.xml', title: 'R', learnedIntervalMs: 1_800_000, lastFetched: Date.now() - ARRIVAL_RECHECK_MS + 60_000 });
     const calls: string[] = [];
     globalThis.fetch = (async (input: RequestInfo | URL) => {
       calls.push(decodeURIComponent(String(input)));
@@ -1031,6 +1031,30 @@ describe('server coverage', () => {
     } finally {
       clearServerCoverage();
     }
+  });
+
+  it('fetches quiet feeds on arrival once an hour old, but not on a scheduled run', async () => {
+    const { refreshStaleFeeds, ARRIVAL_RECHECK_MS } = await import('../src/feeds/scheduler');
+    const day = 24 * 60 * 60 * 1000;
+    const retryLater = { retryAt: Date.now() + day, attempts: 1, lastStatus: 503, lastRetryAfter: null };
+    await upsertFeed({ id: 'quiet-old', url: 'https://quiet-old.example/feed.xml', title: 'O', learnedIntervalMs: day, lastFetched: Date.now() - ARRIVAL_RECHECK_MS - 1_000 });
+    await upsertFeed({ id: 'quiet-recent', url: 'https://quiet-recent.example/feed.xml', title: 'R', learnedIntervalMs: day, lastFetched: Date.now() - ARRIVAL_RECHECK_MS + 60_000 });
+    await upsertFeed({ id: 'quiet-failing', url: 'https://quiet-failing.example/feed.xml', title: 'F', learnedIntervalMs: day, lastFetched: Date.now() - 3 * ARRIVAL_RECHECK_MS, refreshError: retryLater });
+    const calls: string[] = [];
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      calls.push(decodeURIComponent(String(input)));
+      return new Response(null, { status: 304 });
+    }) as unknown as typeof globalThis.fetch;
+
+    await refreshStaleFeeds();
+    expect(calls).toHaveLength(0);
+
+    await refreshStaleFeeds({ catchUp: true });
+    expect(calls).toHaveLength(1);
+    expect(calls[0]).toContain('https://quiet-old.example/');
+
+    await refreshStaleFeeds({ catchUp: true });
+    expect(calls).toHaveLength(1);
   });
 
   it('refreshes covered feeds again once coverage expires', async () => {

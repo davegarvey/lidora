@@ -247,7 +247,7 @@ again; unsafe, malformed, or excessive redirects return a generic upstream
 failure and are not passed to the browser. Successful `/feed` responses are
 held in a bounded cache keyed by the complete upstream URL, including responses
 that set cookies (the proxy never forwards them). Each copy is fresh for the
-longer of 15 minutes and the upstream's own hints (`Cache-Control`, `Expires`,
+longer of 15 minutes and the upstream's own hints (`Cache-Control` `max-age`, `Expires`,
 RSS `<ttl>`, `sy:updatePeriod`), capped at 24 hours, and is kept for a further
 24 hours. While an upstream is rate limiting, challenging, timing out or
 returning server errors, the proxy serves that retained copy with

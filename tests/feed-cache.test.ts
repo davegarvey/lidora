@@ -591,18 +591,26 @@ describe('feed cache freshness and stale serving', () => {
     expect(calls()).toBe(2);
   });
 
-  it('prefers s-maxage and falls back to Expires', async () => {
+  it.each(['s-maxage=31536000, max-age=60', 's-maxage=31536000'])('ignores the publisher CDN lifetime in "%s"', async (cacheControl) => {
     vi.useFakeTimers();
     vi.setSystemTime(0);
-    const shared = feedUrl();
+    const calls = countingFetch(() => response('<rss/>', { 'Cache-Control': cacheControl }));
+    const url = feedUrl();
+    await fetchFeedCached(url);
+    vi.advanceTimersByTime(FEED_CACHE_TTL_MS - 1000);
+    await fetchFeedCached(url);
+    expect(calls()).toBe(1);
+    vi.advanceTimersByTime(2000);
+    await fetchFeedCached(url);
+    expect(calls()).toBe(2);
+  });
+
+  it('falls back to Expires', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(0);
     const expiring = feedUrl();
-    let sharedCalls = 0;
     let expiringCalls = 0;
-    vi.stubGlobal('fetch', (async (input) => {
-      if (String(input) === shared) {
-        sharedCalls += 1;
-        return response('<rss/>', { 'Cache-Control': 'max-age=60, s-maxage=7200' });
-      }
+    vi.stubGlobal('fetch', (async () => {
       expiringCalls += 1;
       return response('<rss/>', {
         Date: new Date(0).toUTCString(),
@@ -610,12 +618,9 @@ describe('feed cache freshness and stale serving', () => {
       });
     }) as typeof globalThis.fetch);
 
-    await fetchUngoverned(shared);
     await fetchUngoverned(expiring);
-    vi.advanceTimersByTime(2 * 60 * 60_000 - 1000);
-    await fetchUngoverned(shared);
+    vi.advanceTimersByTime(3 * 60 * 60_000 - 1000);
     await fetchUngoverned(expiring);
-    expect(sharedCalls).toBe(1);
     expect(expiringCalls).toBe(1);
   });
 
