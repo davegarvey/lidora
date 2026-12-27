@@ -91,6 +91,21 @@ describe('full library transfer', () => {
     expect((await readLibrarySnapshot()).feeds.map((feed) => feed.id)).toEqual(expect.arrayContaining(['existing', 'restored']));
   });
 
+  it.each([11, 12])('restores a backup made with database version %i', async (schemaVersion) => {
+    const { parseLibraryBackup, restoreLibraryBackup } = await import('../src/db/library-transfer');
+    const old = library('old', 'https://old.example/feed.xml', 'Old');
+    const backup = { format: 'lidora-library', library: { ...old, schemaVersion } };
+    expect(parseLibraryBackup(backup)).toEqual({ ...old, schemaVersion: DB_VERSION });
+    await restoreLibraryBackup(backup);
+    expect((await readLibrarySnapshot()).items).toEqual(old.items);
+  });
+
+  it.each([10, DB_VERSION + 1, undefined])('refuses a backup with unsupported database version %s', async (schemaVersion) => {
+    const { parseLibraryBackup } = await import('../src/db/library-transfer');
+    const backup = { format: 'lidora-library', library: { ...library('x', 'https://x.example/feed.xml', 'X'), schemaVersion } };
+    expect(() => parseLibraryBackup(backup)).toThrow('unsupported database version');
+  });
+
   it('produces a stable integrity digest for the complete seven-store snapshot', async () => {
     const value = library('one', 'https://one.example/feed.xml', 'One');
     expect(await libraryDigest(value)).toMatch(/^[a-f0-9]{64}$/);

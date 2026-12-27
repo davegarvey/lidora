@@ -121,6 +121,13 @@ export interface ReadMarker {
   acknowledged: 0 | 1;
 }
 
+/** Local-only record of an article that has been on screen in the article list. */
+export interface ShownArticle {
+  id: string;
+  count: number;
+  lastShownAt: number;
+}
+
 export type StatsSortColumn = 'title' | 'totalSeen' | 'readOnce' | 'readRate' | 'expectedReads' | 'readIndex';
 export type StatsSortDirection = 'asc' | 'desc';
 
@@ -141,6 +148,7 @@ export interface DBSchema {
   meta: Meta;
   feedStats: FeedStats;
   readMarkers: ReadMarker;
+  shownArticles: ShownArticle;
 }
 
 export function databaseNameForHost(hostname: string): string {
@@ -148,7 +156,7 @@ export function databaseNameForHost(hostname: string): string {
 }
 
 export const DB_NAME = databaseNameForHost(typeof window === 'undefined' ? '' : window.location.hostname);
-export const DB_VERSION = 12;
+export const DB_VERSION = 13;
 
 export const DEFAULT_LEARNED_INTERVAL_MS = 60 * 60 * 1000;
 export const MIN_LEARNED_INTERVAL_MS = 30 * 60 * 1000;

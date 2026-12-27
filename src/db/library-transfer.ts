@@ -7,6 +7,9 @@ export type LibraryStore = (typeof LIBRARY_STORES)[number];
 export type LibraryRecord = Record<string, unknown>;
 export type LibrarySnapshot = { schemaVersion: number } & Record<LibraryStore, LibraryRecord[]>;
 
+/** Database versions whose library records are identical to the current ones; they differ only in indexes and local-only stores. */
+const READABLE_VERSIONS: readonly unknown[] = [11, 12, DB_VERSION];
+
 const itemStores = ['items', 'itemBodies', 'itemFlags', 'readMarkers'] as const;
 
 function isRecord(value: unknown): value is LibraryRecord {
@@ -19,7 +22,7 @@ function keyOf(store: LibraryStore, row: LibraryRecord): string | undefined {
 }
 
 function records(snapshot: unknown): LibrarySnapshot {
-  if (!isRecord(snapshot) || snapshot.schemaVersion !== DB_VERSION) {
+  if (!isRecord(snapshot) || !READABLE_VERSIONS.includes(snapshot.schemaVersion)) {
     throw new Error('This library backup uses an unsupported database version. Update Lidora and try again.');
   }
   const result = { schemaVersion: DB_VERSION } as LibrarySnapshot;

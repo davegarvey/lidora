@@ -192,8 +192,12 @@ function Shell() {
     window.addEventListener('popstate', onPop);
 
     if ('serviceWorker' in navigator) {
+      // The first install also takes control; only a replaced version needs a reload.
+      let controlled = navigator.serviceWorker.controller !== null;
       navigator.serviceWorker.addEventListener('controllerchange', () => {
-        if (ctx.state.view === 'river') {
+        const replaced = controlled;
+        controlled = true;
+        if (replaced && ctx.state.view === 'river') {
           window.location.reload();
         }
       });
