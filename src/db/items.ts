@@ -1,7 +1,7 @@
 import { getDb } from './open';
 import type { FeedStats, Item, ItemBody, ItemInput } from './types';
 import { sanitiseArticleHtml } from '../articles/sanitise';
-import { flagToRead, flagToStar, readToFlag, starToFlag, READ_UNREAD, STAR_UNSTARRED } from './flags';
+import { flagToRead, flagToStar, readToFlag, starToFlag, FLAGS_RECONCILED_KEY, READ_UNREAD, STAR_STARRED, STAR_UNSTARRED } from './flags';
 
 /**
  * Merge an incoming item into an existing stored record. First-seen state
@@ -345,36 +345,104 @@ export async function deleteItemsByFeed(feedId: string): Promise<void> {
   await tx.done;
 }
 
-export async function listSelectedItems(options: {
+const INDEXED_FILTER_LIMIT = 2000;
+
+interface SelectionOptions {
   feedIds: ReadonlySet<string>;
   unreadOnly: boolean;
   starredOnly: boolean;
   limit?: number;
-}): Promise<{ items: Item[]; hasStoredItems: boolean }> {
+}
+
+function matchesSelection(item: Item, options: SelectionOptions): boolean {
+  return options.feedIds.has(item.feedId) && (!options.unreadOnly || !item.read) && (!options.starredOnly || item.starred);
+}
+
+function newestFirst(a: Item, b: Item): number {
+  return b.publishedAt - a.publishedAt || (a.id < b.id ? 1 : a.id > b.id ? -1 : 0);
+}
+
+function feedRange(feedId: string): IDBKeyRange {
+  return IDBKeyRange.bound([feedId, -Infinity], [feedId, Infinity]);
+}
+
+/**
+ * Reads a filtered list through the flag indexes. Returns null when a scan is
+ * the better choice: no filter, flags not yet reconciled, or so many matches
+ * that a newest-first scan reaches the limit sooner.
+ */
+async function listFlaggedItems(options: SelectionOptions): Promise<Item[] | null> {
+  if (!options.unreadOnly && !options.starredOnly) return null;
   const db = await getDb();
+  const tx = db.transaction(['items', 'itemFlags', 'meta'], 'readonly');
+  if ((await tx.objectStore('meta').get(FLAGS_RECONCILED_KEY))?.value !== true) return null;
+  const flags = tx.objectStore('itemFlags');
+  const index = options.starredOnly ? flags.index('by-starred') : flags.index('by-read');
+  const range = IDBKeyRange.only(options.starredOnly ? STAR_STARRED : READ_UNREAD);
+  if (await index.count(range) > INDEXED_FILTER_LIMIT) return null;
+  const keys = await index.getAllKeys(range);
+  const items = await Promise.all(keys.map((key) => tx.objectStore('items').get(key)));
+  return items.filter((item): item is Item => item !== undefined && matchesSelection(item, options)).sort(newestFirst);
+}
+
+async function hasItemsInFeeds(feedIds: ReadonlySet<string>): Promise<boolean> {
+  const db = await getDb();
+  const index = db.transaction('items', 'readonly').store.index('by-feed-published');
+  const keys = await Promise.all([...feedIds].map((feedId) => index.getKey(feedRange(feedId))));
+  return keys.some((key) => key !== undefined);
+}
+
+async function listItemsAcrossFeeds(options: SelectionOptions, limit: number): Promise<{ items: Item[]; hasStoredItems: boolean }> {
+  const db = await getDb();
+  const index = db.transaction('items', 'readonly').store.index('by-feed-published');
+  const opened = await Promise.all([...options.feedIds].map((feedId) => index.openCursor(feedRange(feedId), 'prev')));
+  let cursors = opened.filter((cursor) => cursor !== null);
+  const hasStoredItems = cursors.length > 0;
+  const items: Item[] = [];
+  while (cursors.length > 0 && items.length < limit) {
+    const newest = cursors.reduce((best, cursor) => newestFirst(cursor.value, best.value) < 0 ? cursor : best);
+    if (matchesSelection(newest.value, options)) items.push(newest.value);
+    if (items.length >= limit) break;
+    const next = await newest.continue();
+    cursors = next ? cursors.map((cursor) => cursor === newest ? next : cursor) : cursors.filter((cursor) => cursor !== newest);
+  }
+  return { items, hasStoredItems };
+}
+
+export async function listSelectedItems(options: SelectionOptions): Promise<{ items: Item[]; hasStoredItems: boolean }> {
+  const limit = options.limit ?? 500;
+  const flagged = await listFlaggedItems(options);
+  if (flagged) {
+    return { items: flagged.slice(0, limit), hasStoredItems: flagged.length > 0 || await hasItemsInFeeds(options.feedIds) };
+  }
+  const db = await getDb();
+  if (options.feedIds.size < await db.count('feeds')) return listItemsAcrossFeeds(options, limit);
   const items: Item[] = [];
   let hasStoredItems = false;
   let cursor = await db.transaction('items', 'readonly').store.index('by-published').openCursor(null, 'prev');
   while (cursor) {
     const item = cursor.value;
-    if (options.feedIds.has(item.feedId)) {
-      hasStoredItems = true;
-      if ((!options.unreadOnly || !item.read) && (!options.starredOnly || item.starred)) items.push(item);
-    }
-    if (items.length >= (options.limit ?? 500)) break;
+    if (options.feedIds.has(item.feedId)) hasStoredItems = true;
+    if (matchesSelection(item, options)) items.push(item);
+    if (items.length >= limit) break;
     cursor = await cursor.continue();
   }
   return { items, hasStoredItems };
 }
 
-export async function listForYouCandidates(options: {
-  feedIds: ReadonlySet<string>;
-  unreadOnly: boolean;
-  starredOnly: boolean;
-  limit?: number;
-}): Promise<{ items: Item[]; hasStoredItems: boolean }> {
+export async function listForYouCandidates(options: SelectionOptions): Promise<{ items: Item[]; hasStoredItems: boolean }> {
   const limit = options.limit ?? 500;
   const perFeedLimit = Math.max(1, Math.min(limit, Math.ceil((limit * 2) / Math.max(1, options.feedIds.size))));
+  const flagged = await listFlaggedItems(options);
+  if (flagged) {
+    const taken = new Map<string, number>();
+    const items = flagged.filter((item) => {
+      const count = (taken.get(item.feedId) ?? 0) + 1;
+      taken.set(item.feedId, count);
+      return count <= perFeedLimit;
+    });
+    return { items, hasStoredItems: flagged.length > 0 || await hasItemsInFeeds(options.feedIds) };
+  }
   const results = await Promise.all([...options.feedIds].map(async (feedId) => {
     const db = await getDb();
     const tx = db.transaction('items', 'readonly');

@@ -1,7 +1,6 @@
 import { upsertFeed, unsubscribeFeed, listFeeds, rekeyFeedId } from '../db/feeds';
-import { listItems, updateItem } from '../db/items';
 import { bulkSetFlags, getItemFlags, READ_UNREAD, STAR_UNSTARRED, type ItemFlag } from '../db/flags';
-import type { Feed, Item } from '../db/types';
+import type { Feed } from '../db/types';
 import { decodeItemId } from './itemId';
 import { rekeyDirtyFeedId } from './queue';
 
@@ -181,11 +180,10 @@ export async function applyRemoteState(
   }
 
   // 2) Flags.
-  const localItems = await listItems();
-  const localByIdMap = new Map<string, Item>(localItems.map((it) => [it.id, it]));
   const existingFlags = await getItemFlags();
   const flagMap = new Map(existingFlags.map((f) => [f.id, f]));
 
+  const changed = new Map<string, ItemFlag>();
   for (const rf of payload.flags) {
     const parsed = decodeItemId(rf.item_id);
     const localFeedId = parsed ? remoteFeedIds.get(parsed.feedId) ?? parsed.feedId : rf.feed_id;
@@ -202,16 +200,7 @@ export async function applyRemoteState(
       starred: mergedStarred === null ? STAR_UNSTARRED : (mergedStarred as 0 | 1),
     };
     flagMap.set(rawId, flagRow);
+    changed.set(rawId, flagRow);
   }
-  await bulkSetFlags(Array.from(flagMap.values()));
-
-  for (const f of flagMap.values()) {
-    const localItem = localByIdMap.get(f.id);
-    if (!localItem) continue;
-    const targetRead = f.read === 1;
-    const targetStarred = f.starred === 1;
-    if (localItem.read !== targetRead || localItem.starred !== targetStarred) {
-      await updateItem(f.id, { read: targetRead, starred: targetStarred }, { trackReadOnce: false });
-    }
-  }
+  await bulkSetFlags([...changed.values()]);
 }

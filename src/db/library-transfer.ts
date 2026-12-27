@@ -1,3 +1,4 @@
+import { FLAGS_RECONCILED_KEY } from './flags';
 import { getDb } from './open';
 import { DB_VERSION } from './types';
 
@@ -259,7 +260,7 @@ export function mergeLibraries(sourceInput: unknown, destinationInput: unknown):
     mergedStats.set(feedId, existing ? mergeRows('feedStats', { ...sourceRow, feedId }, existing, feedId) : { ...sourceRow, feedId });
   }
   result.feedStats = [...mergedStats.values()];
-  result.meta = mergeMeta(source.meta, destination.meta, sourceFeedIds);
+  result.meta = mergeMeta(source.meta, destination.meta, sourceFeedIds).filter((row) => row.key !== FLAGS_RECONCILED_KEY);
   return records(result);
 }
 

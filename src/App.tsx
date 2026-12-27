@@ -105,13 +105,17 @@ function Shell() {
       ctx.toggleSidebarDesktop();
       return;
     }
+    const control = target?.closest<HTMLElement>('button, a[href], [role="button"]') ?? null;
     if (e.key === 'j' || e.key === 'ArrowDown') {
       e.preventDefault();
+      control?.blur();
       ctx.jumpTo(1);
     } else if (e.key === 'k' || e.key === 'ArrowUp') {
       e.preventDefault();
+      control?.blur();
       ctx.jumpTo(-1);
     } else if (e.key === 'Enter') {
+      if (control) return;
       e.preventDefault();
       const items = ctx.items();
       const item = items[ctx.state.focusedIndex];
