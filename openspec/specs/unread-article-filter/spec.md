@@ -45,7 +45,7 @@ Opening an unread article SHALL retain that article's row and position while it 
 
 ### Requirement: Filter before limiting results
 
-Item queries SHALL apply feed/tag scope, effective read mode and starred eligibility before the 500-item result limit. Latest SHALL order eligible articles newest first. For you SHALL apply its feed-balanced order to eligible candidates before limiting the displayed results. The retained current reading row SHALL NOT displace an eligible unread result. Reading navigation SHALL use the same ordered eligible articles as the visible list.
+Item queries SHALL apply feed/tag scope, effective read mode and starred eligibility before the 500-item result limit. Latest SHALL order eligible articles newest first. For you SHALL rank its candidates before limiting. The retained current reading row SHALL NOT displace an eligible unread result. Reading navigation SHALL use the same ordered eligible articles as the visible list.
 
 #### Scenario: Older unread articles behind read articles
 - **GIVEN** the latest 500 stored articles are read and an older matching article is unread
@@ -59,9 +59,9 @@ Item queries SHALL apply feed/tag scope, effective read mode and starred eligibi
 - **AND** the result limit SHALL be applied after For you orders its eligible candidates
 
 #### Scenario: For you includes a quiet selected feed in candidate selection
-- **GIVEN** multiple selected feeds contain eligible articles and one publishes much less often
-- **WHEN** For you builds its bounded candidate set
-- **THEN** it SHALL consider an eligible article from each selected feed before the overall result limit can be filled by a prolific feed
+- **GIVEN** a prolific feed has published more recent articles than the result limit
+- **WHEN** For you builds its candidate set
+- **THEN** it SHALL consider every unread article in the selection from the last 14 days, whichever feed it comes from
 
 #### Scenario: Navigation follows For you order
 - **GIVEN** For you is active and an article is open

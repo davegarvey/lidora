@@ -50,6 +50,14 @@ For you SHALL keep every fifth row for an unread article that has not been recor
 - **WHEN** no feed is preferred
 - **THEN** no rows SHALL be reserved
 
+### Requirement: Candidates for For you
+
+Unless Starred is active, For you SHALL rank every unread article in the selection published in the last 14 days. When there are fewer of these than the result limit, it SHALL also rank older unread articles, newest first up to that limit.
+
+#### Scenario: Quiet library
+- **WHEN** the selection has few recent unread articles
+- **THEN** older unread articles SHALL remain available further down the list
+
 ## MODIFIED Requirements
 
 ### Requirement: Recent feed reading preference

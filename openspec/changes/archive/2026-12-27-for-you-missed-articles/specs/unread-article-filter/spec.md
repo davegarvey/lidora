@@ -2,7 +2,7 @@
 
 ### Requirement: Filter before limiting results
 
-Item queries SHALL apply feed/tag scope, effective read mode and starred eligibility before the 500-item result limit. Latest SHALL order eligible articles newest first. For you SHALL rank every unread article in the selection published in the last 14 days before limiting the displayed results, and SHALL fill a shorter list with the newest older unread articles. The retained current reading row SHALL NOT displace an eligible unread result. Reading navigation SHALL use the same ordered eligible articles as the visible list.
+Item queries SHALL apply feed/tag scope, effective read mode and starred eligibility before the 500-item result limit. Latest SHALL order eligible articles newest first. For you SHALL rank its candidates before limiting. The retained current reading row SHALL NOT displace an eligible unread result. Reading navigation SHALL use the same ordered eligible articles as the visible list.
 
 #### Scenario: Older unread articles behind read articles
 - **GIVEN** the latest 500 stored articles are read and an older matching article is unread
