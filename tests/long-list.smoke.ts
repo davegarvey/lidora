@@ -65,3 +65,24 @@ test('article ages keep counting while the list stays open', async ({ page }) =>
   await page.clock.runFor('01:01:00');
   await expect(page.locator('.river-item .time').first()).toHaveText('2h');
 });
+
+test('a new article is still counted when the list is at its limit', async ({ page }) => {
+  await seed(page);
+  await page.route('**/feed?**', (route) => route.fulfill({
+    contentType: 'application/xml',
+    body: `<rss version="2.0"><channel><title>Long feed</title><link>https://example.com</link><description>d</description><item><guid>new</guid><title>Newest article</title><link>https://example.com/new</link><pubDate>${new Date().toUTCString()}</pubDate></item></channel></rss>`,
+  }));
+  await page.evaluate(async () => {
+    const db = await new Promise<IDBDatabase>((resolve) => {
+      const request = indexedDB.open('sift');
+      request.onsuccess = () => resolve(request.result);
+    });
+    const tx = db.transaction('feeds', 'readwrite');
+    const lastFetched = Date.now() - 5 * 86400000;
+    tx.objectStore('feeds').put({ id: 'long', url: 'https://example.com/long.xml', title: 'Long feed', lastFetched, learnedIntervalMs: 3600000 });
+    await new Promise<void>((resolve) => { tx.oncomplete = () => { db.close(); resolve(); }; });
+  });
+  await page.reload();
+  await expect(page.getByRole('button', { name: /^Show 1 new/ })).toBeVisible({ timeout: 10_000 });
+  await expect(page.locator('.river-item')).toHaveCount(500);
+});
