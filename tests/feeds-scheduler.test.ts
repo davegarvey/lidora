@@ -1050,3 +1050,112 @@ describe('automatic work while idle', () => {
     }
   });
 });
+
+describe('catch-up on arrival', () => {
+  const HOUR = 3_600_000;
+  const jittered = ['arrive-a', 'arrive-b', 'arrive-c'];
+
+  async function seedDue(ids: string[]): Promise<void> {
+    for (const id of ids) {
+      await upsertFeed({ id, url: `https://${id}.example/feed.xml`, title: id, learnedIntervalMs: HOUR, lastFetched: Date.now() - 5 * HOUR });
+    }
+  }
+
+  afterEach(async () => {
+    const { stopScheduler, setOnRefresh, setRefreshScopeProvider } = await import('../src/feeds/scheduler');
+    stopScheduler();
+    setOnRefresh(null);
+    setRefreshScopeProvider(null);
+    vi.restoreAllMocks();
+    vi.useRealTimers();
+  });
+
+  it('fetches overdue feeds at launch without waiting for their jitter', async () => {
+    const { startScheduler, stableFeedJitter } = await import('../src/feeds/scheduler');
+    await seedDue(jittered);
+    await upsertFeed({ id: 'arrive-fresh', url: 'https://arrive-fresh.example/feed.xml', title: 'F', learnedIntervalMs: HOUR, lastFetched: Date.now() - 60_000 });
+    expect(Math.min(...jittered.map(stableFeedJitter))).toBeGreaterThan(5_000);
+    const calls: string[] = [];
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      calls.push(decodeURIComponent(String(input)));
+      return new Response(null, { status: 304 });
+    }) as unknown as typeof globalThis.fetch;
+
+    startScheduler();
+
+    await vi.waitFor(() => expect(calls).toHaveLength(3));
+    expect(calls.some((url) => url.includes('arrive-fresh'))).toBe(false);
+  });
+
+  it('fetches each feed once when two arrival refreshes overlap', async () => {
+    const { refreshStaleFeeds, setRefreshScopeProvider } = await import('../src/feeds/scheduler');
+    const ids = Array.from({ length: 12 }, (_, index) => `overlap-${index}`);
+    await seedDue(ids);
+    setRefreshScopeProvider(() => ({ riverScope: null, activeTags: [] }));
+    const calls: string[] = [];
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      calls.push(String(input));
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      return new Response(null, { status: 304 });
+    }) as unknown as typeof globalThis.fetch;
+
+    await Promise.all([refreshStaleFeeds({ catchUp: true }), refreshStaleFeeds({ catchUp: true })]);
+
+    expect(calls).toHaveLength(12);
+  });
+
+  it('reconciles new articles while slower feeds are still pending', async () => {
+    const { refreshStaleFeeds, setRefreshScopeProvider, setOnRefresh } = await import('../src/feeds/scheduler');
+    const { markActive } = await import('../src/util/idle');
+    await seedDue(['slow-feed', 'quick-feed']);
+    markActive();
+    setRefreshScopeProvider(() => ({ riverScope: null, activeTags: [] }));
+    const callback = vi.fn(async () => {});
+    setOnRefresh(callback);
+    let releaseSlow: (() => void) | undefined;
+    const slow = new Promise<void>((resolve) => { releaseSlow = resolve; });
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      if (String(input).includes('slow-feed')) await slow;
+      return new Response(rssWithItems(['one']), { status: 200 });
+    }) as unknown as typeof globalThis.fetch;
+
+    const cycle = refreshStaleFeeds({ catchUp: true });
+    try {
+      await vi.waitFor(() => expect(callback).toHaveBeenCalledTimes(1), { timeout: 3_000 });
+      expect((await getFeed('slow-feed'))!.lastFetched).toBeLessThan(Date.now() - 4 * HOUR);
+    } finally {
+      releaseSlow!();
+      await cycle;
+    }
+    expect(callback).toHaveBeenCalledTimes(2);
+  });
+
+  it('leaves feeds untouched while the browser is offline', async () => {
+    const { refreshStaleFeeds } = await import('../src/feeds/scheduler');
+    await seedDue(['offline-feed']);
+    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+    const fetchSpy = vi.fn(async () => new Response(null, { status: 304 }));
+    globalThis.fetch = fetchSpy as unknown as typeof globalThis.fetch;
+
+    await refreshStaleFeeds({ catchUp: true });
+
+    expect(fetchSpy).not.toHaveBeenCalled();
+    expect((await getFeed('offline-feed'))!.refreshError).toBeUndefined();
+  });
+
+  it('retries soon, without jitter, when the Lidora server could not be reached', async () => {
+    const { refreshFeed, scheduledFeedDueAt } = await import('../src/feeds/scheduler');
+    await seedDue(['unreachable-feed']);
+    globalThis.fetch = (async () => { throw new TypeError('Failed to fetch'); }) as unknown as typeof globalThis.fetch;
+    const before = Date.now();
+
+    await refreshFeed((await getFeed('unreachable-feed'))!);
+    const first = (await getFeed('unreachable-feed'))!;
+    expect(first.refreshError!.retryAt - before).toBeGreaterThanOrEqual(60_000);
+    expect(first.refreshError!.retryAt - before).toBeLessThan(65_000);
+    expect(scheduledFeedDueAt(first, before)).toBe(first.refreshError!.retryAt);
+
+    await refreshFeed(first);
+    expect((await getFeed('unreachable-feed'))!.refreshError!.retryAt - before).toBeGreaterThanOrEqual(120_000);
+  });
+});

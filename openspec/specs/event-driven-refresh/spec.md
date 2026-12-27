@@ -93,3 +93,14 @@ The client SHALL coalesce overlapping list reconciliation requests without losin
 #### Scenario: Selection changes during a query
 - **WHEN** the selected feed or filters change before a query completes
 - **THEN** the old query SHALL NOT publish its result into the new selection
+
+### Requirement: Reconcile stored articles during a cycle
+While an automatic refresh cycle is running, the client SHALL reconcile articles stored since the last reconciliation without waiting for pending feeds. Each such reconciliation SHALL start no sooner than 1 second after the previous one finished. Presentation SHALL follow the library-updates policy.
+
+#### Scenario: Slow feed with All selected
+- **WHEN** one feed of an automatic cycle is still pending and other feeds have stored new articles
+- **THEN** the client SHALL reconcile the stored articles without waiting for the pending feed
+
+#### Scenario: Cycle stores nothing
+- **WHEN** no feed in the cycle has stored a new article
+- **THEN** no reconciliation for new articles SHALL run during the cycle
