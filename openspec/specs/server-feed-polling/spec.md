@@ -257,7 +257,7 @@ When a poll receives HTTP 410 from the upstream feed, it SHALL record the status
 
 ### Requirement: Browsers defer automatic refreshes to server polling
 
-The client SHALL record `covered` from the latest items pull in memory for 45 minutes. Synced clients SHALL complete startup sync before starting automatic refreshes so coverage suppresses redundant `/feed` fetches on boot. Automatic refreshes SHALL skip covered previously fetched feeds; manual and first fetches SHALL always run.
+The client SHALL record `covered` from the latest items pull in memory for 45 minutes. Synced clients SHALL complete startup sync before starting automatic refreshes so coverage suppresses redundant `/feed` fetches on boot. Scheduled refreshes SHALL skip covered previously fetched feeds; manual and first fetches SHALL always run. Refreshes caused by the reader arriving SHALL skip a covered feed only if it was last checked within the past hour.
 
 #### Scenario: Covered feed becomes due
 - **WHEN** a previously fetched feed reaches its automatic refresh time
@@ -283,6 +283,14 @@ The client SHALL record `covered` from the latest items pull in memory for 45 mi
 #### Scenario: Server without item sync
 - **WHEN** `/sync/capabilities` does not report `items: true`
 - **THEN** no feed SHALL be treated as covered
+
+#### Scenario: Reader arrives with an old server poll
+- **WHEN** the reader launches or returns to the app and a covered feed was last checked 3 hours ago
+- **THEN** the client SHALL request `/feed` for it
+
+#### Scenario: Reader arrives soon after a check
+- **WHEN** the reader launches or returns to the app and a covered feed was last checked 20 minutes ago
+- **THEN** the client SHALL NOT request `/feed` for it
 
 ### Requirement: Covered feeds record server poll times
 

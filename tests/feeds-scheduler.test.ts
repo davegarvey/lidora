@@ -987,6 +987,33 @@ describe('server coverage', () => {
     }
   });
 
+  it('re-checks covered feeds on arrival only when last checked over an hour ago', async () => {
+    const { refreshStaleFeeds, COVERED_RECHECK_MS } = await import('../src/feeds/scheduler');
+    const { setServerCoverage, clearServerCoverage } = await import('../src/sync/coverage');
+    const day = 24 * 3_600_000;
+    await upsertFeed({ id: 'polled-old', url: 'https://polled-old.example/feed.xml', title: 'O', learnedIntervalMs: day, lastFetched: Date.now() - COVERED_RECHECK_MS - 1_000 });
+    await upsertFeed({ id: 'polled-recent', url: 'https://polled-recent.example/feed.xml', title: 'R', learnedIntervalMs: 1_800_000, lastFetched: Date.now() - COVERED_RECHECK_MS + 60_000 });
+    const calls: string[] = [];
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      calls.push(decodeURIComponent(String(input)));
+      return new Response(null, { status: 304 });
+    }) as unknown as typeof globalThis.fetch;
+    setServerCoverage(['polled-old', 'polled-recent']);
+    try {
+      await refreshStaleFeeds();
+      expect(calls).toHaveLength(0);
+
+      await refreshStaleFeeds({ catchUp: true });
+      expect(calls).toHaveLength(1);
+      expect(calls[0]).toContain('https://polled-old.example/');
+
+      await refreshStaleFeeds({ catchUp: true });
+      expect(calls).toHaveLength(1);
+    } finally {
+      clearServerCoverage();
+    }
+  });
+
   it('refreshes covered feeds again once coverage expires', async () => {
     const { refreshStaleFeeds } = await import('../src/feeds/scheduler');
     const { setServerCoverage, clearServerCoverage, COVERAGE_VALIDITY_MS } = await import('../src/sync/coverage');
@@ -1085,6 +1112,41 @@ describe('catch-up on arrival', () => {
 
     await vi.waitFor(() => expect(calls).toHaveLength(3));
     expect(calls.some((url) => url.includes('arrive-fresh'))).toBe(false);
+  });
+
+  it('starts with the feeds being viewed, including server-polled ones, and offers them first', async () => {
+    const { refreshStaleFeeds, setRefreshScopeProvider, setOnRefresh } = await import('../src/feeds/scheduler');
+    const { setServerCoverage, clearServerCoverage } = await import('../src/sync/coverage');
+    const { markActive } = await import('../src/util/idle');
+    const ids = Array.from({ length: 12 }, (_, index) => `view-${String(index).padStart(2, '0')}`);
+    const viewed = ['view-09', 'view-11'];
+    await seedDue(ids);
+    for (const id of viewed) await upsertFeed({ ...(await getFeed(id))!, tags: ['viewed'] });
+    markActive();
+    setRefreshScopeProvider(() => ({ riverScope: null, activeTags: ['viewed'] }));
+    const calls: string[] = [];
+    let releaseOthers: (() => void) | undefined;
+    const others = new Promise<void>((resolve) => { releaseOthers = resolve; });
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      const id = ids.find((entry) => String(input).includes(entry))!;
+      calls.push(id);
+      if (!viewed.includes(id)) await others;
+      return new Response(rssWithItems(['one']), { status: 200 });
+    }) as unknown as typeof globalThis.fetch;
+    const callback = vi.fn(async () => {});
+    setOnRefresh(callback);
+    setServerCoverage(['view-11']);
+
+    const cycle = refreshStaleFeeds({ catchUp: true });
+    try {
+      await vi.waitFor(() => expect(callback).toHaveBeenCalledTimes(1), { timeout: 900 });
+      expect(calls.slice(0, 2)).toEqual(viewed);
+    } finally {
+      releaseOthers!();
+      await cycle;
+      clearServerCoverage();
+    }
+    expect(calls).toHaveLength(12);
   });
 
   it('fetches each feed once when two arrival refreshes overlap', async () => {

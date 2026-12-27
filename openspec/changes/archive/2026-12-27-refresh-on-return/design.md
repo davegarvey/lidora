@@ -30,4 +30,4 @@ A rejected `fetch` to the Lidora proxy says nothing about the feed, so its backo
 
 - Arrival produces a burst of feed requests rather than a trickle over 15 minutes. The number of requests is unchanged and concurrency remains four.
 - The `Show N new` count can change about once a second during a cycle. Screen readers still hear one announcement per pending episode.
-- Feeds covered by server polling are still not fetched by the browser on return. The server may have last polled a quiet feed up to 12 hours earlier.
+- This change leaves feeds covered by server polling unfetched on return, although the server may have last polled a quiet feed up to 12 hours earlier. `recheck-covered-feeds-on-return` addresses that.

@@ -302,7 +302,8 @@ use it. Devices fetch these entries with `/sync/items` (or combined `/sync/bundl
 they do not already hold. The final page of `/sync/items` also lists the
 caller's feeds whose last poll succeeded and whose next poll is no more than
 an hour overdue; for 45 minutes after that report, a device does not refresh
-those feeds automatically, though manual refresh still fetches them. The full feed URL is stored in `POLL_DB`, including
+those feeds on its own schedule. Opening or returning to the app still fetches any
+last checked over an hour ago, and manual refresh fetches them all. The full feed URL is stored in `POLL_DB`, including
 any access token embedded in a private-feed URL. `/sync/items` returns entries
 only to accounts that currently subscribe to that exact URL. Enable polling
 only if you are comfortable storing those URLs and feed entries on the server.
