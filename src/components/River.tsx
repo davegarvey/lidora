@@ -2,6 +2,8 @@ import { For, Show, Switch, Match, createSignal, createMemo, createEffect, onCle
 import { useApp } from '../state';
 import { refreshTargetForSelection } from '../feeds/scope';
 import type { Item } from '../db/types';
+import { createShownTracker } from '../articles/shownTracker';
+import { recordShown } from '../db/shown';
 import { getDbStatus, onDbStatusChange } from '../db/open';
 import { relativeTime } from '../util/time';
 import { Star, CircleCheck, Plus, Sparkles, FileUp } from 'lucide-solid';
@@ -27,6 +29,8 @@ export function River() {
   });
 
   const visibleItems = ctx.items;
+  const shownTracker = createShownTracker((ids) => void recordShown(ids).catch(() => undefined));
+  onCleanup(shownTracker.dispose);
 
   // Auto-scroll to the focused item when focusedIndex changes.
   // Guards against re-scrolling on periodic data reloads (idx === lastFocusedIdx).
@@ -215,7 +219,7 @@ export function River() {
         }>
           <For each={visibleItems()}>
             {(item, idx) => (
-            <div class="swipe-container" data-item-id={item.id} data-item-idx={idx()}>
+            <div class="swipe-container" data-item-id={item.id} data-item-idx={idx()} ref={(row) => onCleanup(shownTracker.observe(row, item.id))}>
               <div class="swipe-reveal left">
                 <CircleCheck size={22} />
               </div>
@@ -329,9 +333,14 @@ function EmptyState() {
   const [addingSamples, setAddingSamples] = createSignal(false);
   const [sampleError, setSampleError] = createSignal(false);
   const hasFeeds = ctx.feeds().length > 0;
+  const forYou = () => ctx.settings().articleOrder === 'for-you' && !ctx.state.starredOnly;
+  const showAll = async () => {
+    if (forYou()) await ctx.setArticleOrder('latest');
+    if (ctx.state.readMode === 'unread') await ctx.setReadMode('all');
+  };
   const caughtUp = () => {
     const scope = refreshTargetForSelection(ctx.feeds(), ctx.state.riverScope, ctx.state.activeTags);
-    return ctx.state.readMode === 'unread' && ctx.hasScopedItems() && !Object.keys(ctx.feedErrors()).some((id) => scope.has(id));
+    return (ctx.state.readMode === 'unread' || forYou()) && ctx.hasScopedItems() && !Object.keys(ctx.feedErrors()).some((id) => scope.has(id));
   };
 
   if (!hasFeeds) {
@@ -424,7 +433,7 @@ function EmptyState() {
     </div>}>
       <div class="empty-state">
         <div class="headline">You’re caught up</div>
-        <button class="btn subtle" onClick={() => void ctx.setReadMode('all')}>Show all articles</button>
+        <button class="btn subtle" onClick={() => void showAll()}>Show all articles</button>
       </div>
     </Show>
   );

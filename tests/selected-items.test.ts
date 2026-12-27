@@ -2,7 +2,6 @@ import 'fake-indexeddb/auto';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { getDb } from '../src/db/open';
 import { listSelectedItems } from '../src/db/items';
-import { listForYouCandidates } from '../src/db/items';
 import type { Item } from '../src/db/types';
 
 function item(id: number, feedId = 'feed', read = true, starred = false): Item {
@@ -45,23 +44,5 @@ describe('selected article queries', () => {
     await db.put('items', item(2, 'feed', false, false));
     const result = await listSelectedItems({ feedIds: new Set(['feed']), unreadOnly: false, starredOnly: true });
     expect(result.items.map((item) => item.guid)).toEqual(['1']);
-  });
-
-  it('includes candidates from a quiet feed before the shared limit', async () => {
-    const db = await getDb();
-    for (let i = 1; i <= 501; i++) await db.put('items', item(i, 'busy', false));
-    await db.put('items', item(1, 'quiet', false));
-    const result = await listForYouCandidates({ feedIds: new Set(['busy', 'quiet']), unreadOnly: true, starredOnly: false, limit: 500 });
-    expect(result.items).toHaveLength(501);
-    expect(result.items.some((entry) => entry.feedId === 'quiet')).toBe(true);
-    expect(result.hasStoredItems).toBe(true);
-  });
-
-  it('filters read and starred state before collecting each feed candidate batch', async () => {
-    const db = await getDb();
-    for (let i = 1; i <= 4; i++) await db.put('items', item(i, 'a', true, i === 1));
-    await db.put('items', item(5, 'a', false, false));
-    const result = await listForYouCandidates({ feedIds: new Set(['a']), unreadOnly: true, starredOnly: false, limit: 2 });
-    expect(result.items.map((entry) => entry.guid)).toEqual(['5']);
   });
 });

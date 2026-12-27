@@ -32,7 +32,7 @@ Each stored article SHALL record when it was most recently included in a success
 - **THEN** `lastSeenAt` SHALL be updated even when the device already has that item
 
 #### Scenario: Existing library receives a safe migration timestamp
-- **WHEN** a version 10 database is upgraded to version 12
+- **WHEN** a version 10 database is upgraded to version 13
 - **THEN** all existing items SHALL receive the migration time as `lastSeenAt`
 - **AND** feeds, items, flags, markers, statistics, settings and body records SHALL remain present
 

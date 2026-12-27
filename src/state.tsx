@@ -4,10 +4,11 @@ import { createSignal, createMemo, createContext, useContext, onCleanup } from '
 import type { ParentComponent } from 'solid-js';
 import { createStore } from 'solid-js/store';
 import { listFeeds } from './db/feeds';
-import { ARTICLE_LIST_LIMIT, getExistingItemIds, getItem, listForYouCandidates, listSelectedItems, markRead, toggleStar as dbToggleStar } from './db/items';
+import { ARTICLE_LIST_LIMIT, getExistingItemIds, getItem, listSelectedItems, markRead, toggleStar as dbToggleStar } from './db/items';
 import type { Feed, Item } from './db/types';
-import { listRecentFeedReadSamples } from './db/feed-ranking';
-import { rankForYou, smoothFeedReadRates } from './articles/feedRanking';
+import { loadForYouLibrary } from './db/feed-ranking';
+import { forgetShown } from './db/shown';
+import { insertArrivals, rankForYou } from './articles/feedRanking';
 import type { FeedRankingFeedback } from './articles/feedRanking';
 import { pairingErrorMessage } from './sync/pairing';
 import { leaveEntries, pushEntry, readerDepth, writeItemHistory, parseItemIdFromUrl, hashId, isStatsPath, itemIdFromHistoryState, parseSettingsPath, settingsUrl } from './routing';
@@ -446,6 +447,7 @@ export const AppProvider: ParentComponent = (props) => {
 
   const markReadAndSync = async (item: Item, read: boolean) => {
     await markRead(item.id, read);
+    if (!read) await forgetShown(item.id);
     setItems(storedItems().map((i) => i.id === item.id ? { ...i, read } : i));
     const now = Date.now();
     enqueueFlag({
@@ -521,6 +523,7 @@ export const AppProvider: ParentComponent = (props) => {
 
   let reloadItemsPromise: Promise<void> | null = null;
   let publishedSelection: string | null = null;
+  let knownForYou: Set<string> | null = null;
   let finishFrameWait: (() => void) | null = null;
   onCleanup(() => finishFrameWait?.());
   const reloadItems = async (background = false) => {
@@ -539,23 +542,25 @@ export const AppProvider: ParentComponent = (props) => {
         const articleOrder = settings().articleOrder ?? 'latest';
         const rankingFeedback = settings().feedRankingFeedback ?? {};
         const selectedFeedIds = refreshTargetForSelection(feeds(), scope, tags);
-        const result = articleOrder === 'for-you'
-          ? await listForYouCandidates({
+        const forYou = articleOrder === 'for-you'
+          ? await loadForYouLibrary({
             feedIds: selectedFeedIds,
-            unreadOnly: mode === 'unread' && !starred,
+            subscribedFeedIds: new Set(feeds().map((feed) => feed.id)),
             starredOnly: starred,
           })
+          : null;
+        if (disposed) return;
+        const result = forYou
+          ? {
+            items: rankForYou(forYou.candidates, { preferences: forYou.preferences, shown: forYou.shown, feedback: rankingFeedback }, ARTICLE_LIST_LIMIT),
+            hasStoredItems: forYou.hasStoredItems,
+          }
           : await listSelectedItems({
             feedIds: selectedFeedIds,
             unreadOnly: mode === 'unread' && !starred,
             starredOnly: starred,
           });
         if (disposed) return;
-        if (articleOrder === 'for-you') {
-          const recentSamples = await listRecentFeedReadSamples(feeds().map((feed) => feed.id));
-          if (disposed) return;
-          result.items = rankForYou(result.items, smoothFeedReadRates(recentSamples), rankingFeedback).slice(0, ARTICLE_LIST_LIMIT);
-        }
         if (revision !== requestedRevision) continue;
         if (scope !== state.riverScope || mode !== state.readMode || starred !== state.starredOnly || articleOrder !== (settings().articleOrder ?? 'latest') || rankingFeedback !== settings().feedRankingFeedback || tags.join('\0') !== state.activeTags.join('\0')) continue;
         const existingIds = await getExistingItemIds(storedItems().map((item) => item.id));
@@ -578,6 +583,11 @@ export const AppProvider: ParentComponent = (props) => {
         const focusedId = focusedRow?.dataset.itemId
           ?? previousList[state.focusedIndex]?.id;
         setHasScopedItems(result.hasStoredItems);
+        if (forYou && knownForYou && background && revision > forcePublishThrough && !selectionChanged && items().length > 0) {
+          const presented = mergePresentedRecords(storedItems(), [...forYou.records.values()]);
+          const retainedId = state.view === 'reading' ? state.currentItem?.id ?? null : null;
+          result.items = eligibleArticles(insertArrivals(presented, result.items, knownForYou), mode, starred, retainedId).slice(0, ARTICLE_LIST_LIMIT);
+        }
         const retained = state.view === 'reading' ? storedItems().find((item) => item.id === state.currentItem?.id) : undefined;
         if (retained && !result.items.some((item) => item.id === retained.id) && refreshTargetForSelection(feeds(), scope, tags).has(retained.feedId)) {
           const position = storedItems().findIndex((item) => item.id === retained.id);
@@ -596,6 +606,7 @@ export const AppProvider: ParentComponent = (props) => {
           const revealTop = selectionChanged || (river?.scrollTop ?? 0) <= 0;
           setItems(reuseUnchangedRecords(storedItems(), result.items));
           publishedSelection = selection;
+          knownForYou = forYou ? new Set([...forYou.records.keys(), ...result.items.map((item) => item.id)]) : null;
           candidateItems = null;
           updatePendingLabel(null);
           const unseenBefore = unseenArrivals.size;
