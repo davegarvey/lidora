@@ -220,6 +220,7 @@ function Shell() {
   const reading = () => ctx.state.view === 'reading';
   const stats = () => ctx.state.view === 'stats';
   const settingsOpen = () => ctx.state.view === 'settings';
+  const noticeStack = () => ctx.state.view === 'river' && !ctx.state.sidebarOpen ? Number(Boolean(ctx.pendingUpdateLabel())) + Number(ctx.arrivalsAbove() > 0) : 0;
   const sidebarOpenAttr = () => String(ctx.state.sidebarOpen);
 
   return (
@@ -249,6 +250,9 @@ function Shell() {
       </Show>
       <BottomBar />
       <span class="sr-only" role="status" aria-live="polite" aria-atomic="true">{ctx.pendingAnnouncement()}</span>
+      <div class="refresh-notice" role="status" style={{ '--notice-stack': noticeStack() }}>
+        <Show when={ctx.refreshNotice()}><p>{ctx.refreshNotice()}</p></Show>
+      </div>
       <Sidebar onNavigate={() => ctx.setState({ sidebarOpen: false })} onSwipeStart={onDrawerSwipe} />
       <div
         class="sidebar-backdrop"

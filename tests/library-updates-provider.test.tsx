@@ -2,6 +2,7 @@ import 'fake-indexeddb/auto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { render } from 'solid-js/web';
 import { AppProvider, useApp, type AppContext } from '../src/state';
+import { refreshStaleFeeds } from '../src/feeds/scheduler';
 import type { Item } from '../src/db/types';
 import { listSelectedItems } from '../src/db/items';
 import { upsertFeed } from '../src/db/feeds';
@@ -61,6 +62,37 @@ describe('library update reconciliation', () => {
     expect(ctx.fetching()).toBe(1);
     await Promise.all([first, repeated]);
     expect(ctx.fetching()).toBe(0);
+  });
+
+  it('says when a requested refresh fails and clears the notice when the next one succeeds', async () => {
+    await mount();
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockRejectedValue(new TypeError('Failed to fetch'));
+    await ctx.refreshSelected();
+    expect(ctx.refreshNotice()).toContain('Couldn’t refresh Feed');
+    fetchSpy.mockResolvedValue(new Response(null, { status: 304 }));
+    await ctx.refreshSelected();
+    expect(ctx.refreshNotice()).toBe('');
+  });
+
+  it('says the device is offline without marking feeds as failed', async () => {
+    await mount();
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(null, { status: 304 }));
+    fetchSpy.mockClear();
+    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+    await ctx.refreshSelected();
+    expect(ctx.refreshNotice()).toContain('You’re offline');
+    expect(ctx.fetching()).toBe(0);
+    expect(fetchSpy).not.toHaveBeenCalled();
+    expect(ctx.feeds()[0].refreshError).toBeFalsy();
+  });
+
+  it('stays quiet when a background refresh fails', async () => {
+    await mount();
+    vi.spyOn(globalThis, 'fetch').mockRejectedValue(new TypeError('Failed to fetch'));
+    await refreshStaleFeeds({ forceAll: true });
+    await ctx.reloadFeeds();
+    expect(ctx.feeds()[0].refreshError).toBeTruthy();
+    expect(ctx.refreshNotice()).toBe('');
   });
 
   it('replays a stale background query and promotes a concurrent explicit request', async () => {
