@@ -67,6 +67,7 @@ function makeCtx() {
   const ctx: AppContext = {
     pendingUpdateLabel: () => null,
     pendingAnnouncement: () => '',
+    refreshNotice: () => '',
     arrivalsAbove: () => 0,
     goToArrivalsAbove: () => {},
     noteListInput: () => {},

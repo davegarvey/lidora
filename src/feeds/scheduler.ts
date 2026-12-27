@@ -124,7 +124,11 @@ export async function refreshStaleFeeds(options: RefreshOptions = {}): Promise<v
     if (!f.url) return false;
     if (f.removedAt != null) return false;
     if (target !== undefined && !target.has(f.id)) return false;
-    if (f.refreshError && f.refreshError.retryAt > now && !(ignoreRetry && !RATE_LIMIT_STATUSES.has(f.refreshError.lastStatus ?? 0))) return false;
+    if (f.refreshError && f.refreshError.retryAt > now) {
+      const status = f.refreshError.lastStatus;
+      const mayRetry = (ignoreRetry && !RATE_LIMIT_STATUSES.has(status ?? 0)) || (forceAll && status === UNREACHABLE_STATUS);
+      if (!mayRetry) return false;
+    }
     if (forceAll) return true;
     if (f.lastFetched != null && isServerCovered(f.id, now)) return catchUp && now - f.lastFetched > COVERED_RECHECK_MS;
     return (catchUp ? feedCadenceAt(f, now) : scheduledFeedDueAt(f, schedulerEpoch, now)) <= now;

@@ -47,6 +47,7 @@ function makeContext(collapsed = false, view: 'river' | 'reading' | 'settings' =
   const ctx = {
     pendingUpdateLabel: () => null,
     pendingAnnouncement: () => '',
+    refreshNotice: () => '',
     arrivalsAbove: () => 0,
     goToArrivalsAbove: () => {},
     noteListInput: () => {},

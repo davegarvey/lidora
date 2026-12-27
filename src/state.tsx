@@ -78,6 +78,7 @@ async function getSettings(): Promise<AppSettings> {
 async function saveSettings(settings: AppSettings): Promise<void> {
   await setMeta(SETTINGS_KEY, settings);
 }
+import { OFFLINE_NOTICE, REFRESH_FAILED_NOTICE, REFRESH_NOTICE_MS, refreshNotice } from './feeds/refresh-notice';
 import { refreshStaleFeeds, fetchNewFeeds, fetchingState, startScheduler, setOnRefresh, setOnLibraryActivity, setOnScheduledSync, setRefreshScopeProvider } from './feeds/scheduler';
 import { clearServerCoverage } from './sync/coverage';
 import { enqueueFlag, clearAllDirty, enqueueStatsIfSync, enqueueReadMarkerIfSync } from './sync/queue';
@@ -181,6 +182,7 @@ export interface AppContext {
   closeReading: (fromHistory?: boolean) => Promise<void>;
   pendingUpdateLabel: () => string | null;
   pendingAnnouncement: () => string;
+  refreshNotice: () => string;
   arrivalsAbove: () => number;
   goToArrivalsAbove: () => void;
   noteListInput: (kind: 'scroll' | 'other') => void;
@@ -873,11 +875,21 @@ export const AppProvider: ParentComponent = (props) => {
     setState({ focusedIndex: next });
   };
 
+  const [notice, setNotice] = createSignal('');
+  let noticeTimer: ReturnType<typeof setTimeout> | undefined;
+  const showNotice = (message: string) => {
+    clearTimeout(noticeTimer);
+    if (disposed) return;
+    setNotice(message);
+    if (message) noticeTimer = setTimeout(() => setNotice(''), REFRESH_NOTICE_MS);
+  };
+  onCleanup(() => clearTimeout(noticeTimer));
+
   let manualRefreshTail = Promise.resolve();
   let activeManualRefresh: Promise<void> | null = null;
   let manualRefreshDepth = 0;
 
-  const performManualRefresh = async (target: ReadonlySet<string>, syncFirst: boolean, ignoreRetry: boolean): Promise<void> => {
+  const performManualRefresh = async (target: ReadonlySet<string>, requested: boolean, ignoreRetry: boolean): Promise<void> => {
     beginLibraryActivity();
     manualRefreshDepth++;
     let refreshError: unknown = null;
@@ -885,7 +897,12 @@ export const AppProvider: ParentComponent = (props) => {
     let refreshFailed = false;
     let reloadFailed = false;
     try {
-      if (syncFirst) {
+      if (requested) {
+        showNotice('');
+        if (navigator.onLine === false) {
+          if (target.size > 0) showNotice(OFFLINE_NOTICE);
+          return;
+        }
         try {
           await pullNow();
         } catch {
@@ -912,6 +929,10 @@ export const AppProvider: ParentComponent = (props) => {
           reloadFailed = true;
         }
       }
+      if (requested) {
+        const failure = refreshFailed ? REFRESH_FAILED_NOTICE : refreshNotice(feeds(), target);
+        showNotice(failure && navigator.onLine === false ? OFFLINE_NOTICE : failure);
+      }
       if (refreshFailed) throw refreshError;
       if (reloadFailed) throw reloadError;
     } finally {
@@ -921,10 +942,10 @@ export const AppProvider: ParentComponent = (props) => {
     }
   };
 
-  const enqueueManualRefresh = (target: ReadonlySet<string>, syncFirst: boolean, coalesce: boolean, ignoreRetry = false): Promise<void> => {
+  const enqueueManualRefresh = (target: ReadonlySet<string>, requested: boolean, coalesce: boolean, ignoreRetry = false): Promise<void> => {
     if (coalesce && activeManualRefresh) return activeManualRefresh;
     setManualFetching((n) => n + 1);
-    const operation = manualRefreshTail.then(() => performManualRefresh(target, syncFirst, ignoreRetry));
+    const operation = manualRefreshTail.then(() => performManualRefresh(target, requested, ignoreRetry));
     manualRefreshTail = operation.catch(() => {});
     activeManualRefresh = operation;
     void operation.then(
@@ -1115,6 +1136,7 @@ export const AppProvider: ParentComponent = (props) => {
     closeReading,
     pendingUpdateLabel,
     pendingAnnouncement,
+    refreshNotice: notice,
     arrivalsAbove,
     goToArrivalsAbove,
     noteListInput,

@@ -249,6 +249,25 @@ describe('refreshFeed', () => {
     expect(decodeURIComponent(requested[0])).toContain('retry-404.example');
   });
 
+  it('lets a requested refresh retry a feed that could not reach Lidora', async () => {
+    const { refreshStaleFeeds } = await import('../src/feeds/scheduler');
+    await upsertFeed({
+      id: 'feed-retry-unreachable',
+      url: 'https://retry-unreachable.example/feed.xml',
+      title: 'Unreachable',
+      learnedIntervalMs: 3_600_000,
+      lastFetched: Date.now(),
+      refreshError: { retryAt: Date.now() + 3_600_000, attempts: 5, lastStatus: 0, lastRetryAfter: null },
+    });
+    const fetchSpy = vi.fn(async () => new Response(null, { status: 304 }));
+    globalThis.fetch = fetchSpy as unknown as typeof globalThis.fetch;
+    const target = new Set(['feed-retry-unreachable']);
+    await refreshStaleFeeds({ target });
+    expect(fetchSpy).not.toHaveBeenCalled();
+    await refreshStaleFeeds({ forceAll: true, target });
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+  });
+
   it('refreshes an error feed once retryAt has passed', async () => {
     const { refreshStaleFeeds } = await import('../src/feeds/scheduler');
     const id = 'feed-id-4';
