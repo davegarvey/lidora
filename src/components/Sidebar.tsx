@@ -8,7 +8,7 @@ import { usesCollapsedFeedNavigation } from '../desktopLayout';
 import type { Feed } from '../db/types';
 import { feedsMatchingTags, refreshActionLabel } from '../feeds/scope';
 
-export function Sidebar(props: { onNavigate?: () => void }) {
+export function Sidebar(props: { onNavigate?: () => void; onSwipeStart?: (event: PointerEvent) => void }) {
   const ctx = useApp();
 
   const selectAll = () => {
@@ -86,7 +86,7 @@ export function Sidebar(props: { onNavigate?: () => void }) {
   };
 
   return (
-    <nav class="sidebar" aria-label="Feeds" data-collapsed={String(collapsed())}>
+    <nav class="sidebar" aria-label="Feeds" onPointerDown={props.onSwipeStart} data-collapsed={String(collapsed())}>
       <Show when={!collapsed()}>
         <div class="sidebar-header">
           <a class="sidebar-wordmark" href="/" title="Lidora">lidora</a>

@@ -1,4 +1,5 @@
 import { For, Show, createSignal, onCleanup, type Component } from 'solid-js';
+import { useBackToClose } from '../overlayHistory';
 
 export interface MenuAction {
   label: string;
@@ -31,6 +32,12 @@ export function ActionMenu(props: {
     setOpen(true);
   };
 
+  const hide = () => {
+    setOpen(false);
+    dialog?.close();
+  };
+
+  useBackToClose(open, hide);
   onCleanup(() => { if (dialog?.open) dialog.close(); });
 
   return (
@@ -53,7 +60,7 @@ export function ActionMenu(props: {
         class="action-menu"
         aria-label={props.label}
         onClose={() => setOpen(false)}
-        onClick={(event) => { if (event.target === dialog) dialog.close(); }}
+        onClick={(event) => { if (event.target === dialog) hide(); }}
       >
         <div class="action-menu-list">
           <For each={props.actions}>
@@ -65,7 +72,7 @@ export function ActionMenu(props: {
                 aria-pressed={action.pressed}
                 disabled={action.disabled}
                 onClick={() => {
-                  dialog?.close();
+                  hide();
                   action.onSelect();
                 }}
               >

@@ -593,6 +593,11 @@ a:hover { text-decoration: underline; }
   }
   .app-shell[data-sidebar-open="true"] .sidebar-backdrop {
     display: block;
+    touch-action: none;
+  }
+  .app-shell .sidebar,
+  .app-shell .sidebar * {
+    touch-action: pan-y;
   }
   .app-shell .sidebar-actions-bottom {
     display: none;
@@ -1563,6 +1568,51 @@ a:hover { text-decoration: underline; }
   min-height: 0;
 }
 
+.pull-refresh {
+  position: sticky;
+  top: 0;
+  z-index: 6;
+  flex: none;
+  height: 0;
+  pointer-events: none;
+}
+
+.pull-refresh-disc {
+  position: absolute;
+  top: -44px;
+  left: 50%;
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background: var(--surface);
+  color: var(--subtext);
+  box-shadow: var(--shadow);
+  transition: transform 0.2s ease;
+}
+
+.pull-refresh-disc span {
+  display: grid;
+}
+
+.pull-refresh[data-phase="idle"] .pull-refresh-disc {
+  visibility: hidden;
+  transition: transform 0.2s ease, visibility 0s 0.2s;
+}
+
+.pull-refresh[data-phase="pulling"] .pull-refresh-disc {
+  transition: none;
+}
+
+.pull-refresh[data-ready] .pull-refresh-disc {
+  color: var(--text);
+}
+
+.pull-refresh[data-phase="refreshing"] svg {
+  animation: library-update-spin 1s linear infinite;
+}
+
 .article-list-resizer {
   position: absolute;
   top: 0;
@@ -2462,7 +2512,7 @@ a:hover { text-decoration: underline; }
 .library-update-action { border: 0; background: transparent; color: var(--text); text-decoration: underline; text-underline-offset: .18em; font: inherit; font-size: .78rem; white-space: nowrap; min-height: 44px; padding: 0 .35rem; cursor: pointer; }
 .library-update-action:focus-visible { outline: 2px solid var(--text); outline-offset: 1px; border-radius: 4px; }
 .sidebar-update-status { margin-left: auto; min-width: 0; }
-@media (prefers-reduced-motion: reduce) { .library-updating svg { animation: none !important; } }
+@media (prefers-reduced-motion: reduce) { .library-updating svg, .pull-refresh svg { animation: none !important; } }
 @keyframes library-update-spin {
   to { transform: rotate(360deg); }
 }
