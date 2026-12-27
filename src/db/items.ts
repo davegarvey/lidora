@@ -409,8 +409,10 @@ async function listItemsAcrossFeeds(options: SelectionOptions, limit: number): P
   return { items, hasStoredItems };
 }
 
+export const ARTICLE_LIST_LIMIT = 500;
+
 export async function listSelectedItems(options: SelectionOptions): Promise<{ items: Item[]; hasStoredItems: boolean }> {
-  const limit = options.limit ?? 500;
+  const limit = options.limit ?? ARTICLE_LIST_LIMIT;
   const flagged = await listFlaggedItems(options);
   if (flagged) {
     return { items: flagged.slice(0, limit), hasStoredItems: flagged.length > 0 || await hasItemsInFeeds(options.feedIds) };
@@ -431,7 +433,7 @@ export async function listSelectedItems(options: SelectionOptions): Promise<{ it
 }
 
 export async function listForYouCandidates(options: SelectionOptions): Promise<{ items: Item[]; hasStoredItems: boolean }> {
-  const limit = options.limit ?? 500;
+  const limit = options.limit ?? ARTICLE_LIST_LIMIT;
   const perFeedLimit = Math.max(1, Math.min(limit, Math.ceil((limit * 2) / Math.max(1, options.feedIds.size))));
   const flagged = await listFlaggedItems(options);
   if (flagged) {

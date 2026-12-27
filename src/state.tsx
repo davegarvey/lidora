@@ -4,7 +4,7 @@ import { createSignal, createMemo, createContext, useContext, onCleanup } from '
 import type { ParentComponent } from 'solid-js';
 import { createStore } from 'solid-js/store';
 import { listFeeds } from './db/feeds';
-import { getExistingItemIds, getItem, listForYouCandidates, listSelectedItems, markRead, toggleStar as dbToggleStar } from './db/items';
+import { ARTICLE_LIST_LIMIT, getExistingItemIds, getItem, listForYouCandidates, listSelectedItems, markRead, toggleStar as dbToggleStar } from './db/items';
 import type { Feed, Item } from './db/types';
 import { listRecentFeedReadSamples } from './db/feed-ranking';
 import { rankForYou, smoothFeedReadRates } from './articles/feedRanking';
@@ -556,7 +556,7 @@ export const AppProvider: ParentComponent = (props) => {
         if (articleOrder === 'for-you') {
           const recentSamples = await listRecentFeedReadSamples(feeds().map((feed) => feed.id));
           if (disposed) return;
-          result.items = rankForYou(result.items, smoothFeedReadRates(recentSamples), rankingFeedback).slice(0, 500);
+          result.items = rankForYou(result.items, smoothFeedReadRates(recentSamples), rankingFeedback).slice(0, ARTICLE_LIST_LIMIT);
         }
         if (revision !== requestedRevision) continue;
         if (scope !== state.riverScope || mode !== state.readMode || starred !== state.starredOnly || articleOrder !== (settings().articleOrder ?? 'latest') || rankingFeedback !== settings().feedRankingFeedback || tags.join('\0') !== state.activeTags.join('\0')) continue;
@@ -591,7 +591,7 @@ export const AppProvider: ParentComponent = (props) => {
         const defer = background && revision > forcePublishThrough && current.length > 0 && arrivalsMode() === 'wait';
         if (defer) {
           candidateItems = result.items;
-          const pendingLabel = pendingPresentation(current, result.items);
+          const pendingLabel = pendingPresentation(current, result.items, ARTICLE_LIST_LIMIT);
           setItems(reuseUnchangedRecords(storedItems(), mergePresentedRecords(storedItems(), result.items)));
           updatePendingLabel(pendingLabel);
           if (!pendingLabel) candidateItems = null;
