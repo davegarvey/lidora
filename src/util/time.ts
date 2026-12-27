@@ -1,6 +1,5 @@
 /** Format an epoch-ms timestamp as a short relative time ("2h", "5d", "3w"). */
-export function relativeTime(ts: number): string {
-  const now = Date.now();
+export function relativeTime(ts: number, now: number = Date.now()): string {
   if (ts <= 0 || now - ts < 0) return 'unknown';
   const seconds = Math.round((now - ts) / 1000);
   if (seconds < 60) return 'just now';
