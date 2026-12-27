@@ -2206,8 +2206,32 @@ a:hover { text-decoration: underline; }
 }
 
 .reading .extraction-notice .open-original {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
   margin-left: auto;
+  white-space: nowrap;
   font-weight: 600;
+}
+
+.reading .extraction-progress {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-family: var(--sans-stack);
+  font-size: 0.85em;
+  color: var(--subtext);
+}
+
+.reading .extraction-progress svg {
+  animation: library-update-spin 1s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .reading .extraction-progress svg {
+    animation: none;
+  }
 }
 
 .reading .reading-body .reading-content {
