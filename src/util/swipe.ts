@@ -1,5 +1,6 @@
 /**
- * Swipe-gesture constants and pure decision helpers for the reading view.
+ * Swipe-gesture constants and pure decision helpers for the reading view,
+ * the feed drawer and pull to refresh.
  * Mirrors the river swipe engine's discipline (dead zone + axis lock) so the
  * two gesture surfaces behave consistently.
  */
@@ -39,4 +40,20 @@ export function isVerticalDominant(dx: number, dy: number, axisLock: number = SW
 /** Clamp a raw horizontal displacement to the finger-following limit. */
 export function clampTranslate(dx: number, clamp: number = SWIPE.CLAMP): number {
   return Math.max(-clamp, Math.min(clamp, dx));
+}
+
+export const PULL = {
+  /** Indicator travel that commits a refresh on release (px). */
+  COMMIT: 56,
+  /** Max indicator travel (px). */
+  CLAMP: 80,
+  /** Share of finger travel applied to the indicator. */
+  RESISTANCE: 0.5,
+  /** How long the spinner confirms a refresh before the activity marker takes over. */
+  HOLD_MS: 1200,
+} as const;
+
+/** Indicator travel for a downward finger displacement, after the dead zone. */
+export function pullDistance(dy: number): number {
+  return Math.max(0, Math.min(PULL.CLAMP, (dy - SWIPE.DEAD_ZONE) * PULL.RESISTANCE));
 }
