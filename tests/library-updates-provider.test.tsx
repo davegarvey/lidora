@@ -7,6 +7,7 @@ import { listSelectedItems } from '../src/db/items';
 import { upsertFeed } from '../src/db/feeds';
 import { bulkUpsertItems } from '../src/db/items';
 import { getDb } from '../src/db/open';
+import { getShownCounts, recordShown } from '../src/db/shown';
 
 vi.mock('../src/db/items', async (importOriginal) => ({
   ...await importOriginal<typeof import('../src/db/items')>(),
@@ -185,6 +186,88 @@ describe('library update reconciliation', () => {
       ctx.setRiverScope('feed');
       await ctx.reloadItems();
       expect(river.scrollTop).toBe(0);
+    });
+  });
+
+  describe('For you order', () => {
+    const recent = (id: string, minutesAgo: number) => {
+      const at = Date.now() - minutesAgo * 60_000;
+      return { ...item(id), publishedAt: at, updatedAt: at, createdAt: at };
+    };
+    const ids = () => ctx.items().map(({ id }) => id);
+
+    beforeEach(async () => {
+      await (await getDb()).clear('items');
+      await (await getDb()).clear('shownArticles');
+      await bulkUpsertItems([recent('a', 1), recent('b', 2), recent('c', 3)]);
+      vi.mocked(listSelectedItems).mockImplementation(async ({ unreadOnly, starredOnly }) => {
+        const stored = await (await getDb()).getAllFromIndex('items', 'by-published');
+        return { items: stored.reverse().filter((entry) => (!unreadOnly || !entry.read) && (!starredOnly || entry.starred)), hasStoredItems: stored.length > 0 };
+      });
+      await mount();
+      await ctx.setArticleOrder('for-you');
+    });
+
+    it('keeps an article just read in place until the list is rebuilt', async () => {
+      expect(ids()).toEqual(['a', 'b', 'c']);
+      await ctx.openItem(ctx.items()[1]);
+      await ctx.closeReading();
+      expect(ids()).toEqual(['a', 'b', 'c']);
+      expect(ctx.items()[1].read).toBe(true);
+      expect(ctx.pendingUpdateLabel()).toBeNull();
+      await ctx.reloadItems();
+      expect(ids()).toEqual(['a', 'c']);
+    });
+
+    it('does not reorder or offer updates when only the ranking has changed', async () => {
+      await recordShown(['a'], Date.now());
+      await ctx.reloadItems(true);
+      expect(ids()).toEqual(['a', 'b', 'c']);
+      expect(ctx.pendingUpdateLabel()).toBeNull();
+      await ctx.reloadItems();
+      expect(ids()).toEqual(['b', 'c', 'a']);
+    });
+
+    it('offers new arrivals and rebuilds when they are shown', async () => {
+      await ctx.openItem(ctx.items()[0]);
+      await bulkUpsertItems([recent('new', 0)]);
+      await ctx.closeReading();
+      expect(ids()).toEqual(['a', 'b', 'c']);
+      expect(ctx.pendingUpdateLabel()).toBe('Show 1 new');
+      await ctx.showPendingUpdates();
+      expect(ids()).toEqual(['new', 'b', 'c']);
+    });
+
+    it('adds arrivals without moving other articles when automatic arrivals are on', async () => {
+      await ctx.saveSettingsPatch({ newArticles: 'add' });
+      await ctx.markReadAndSync(ctx.items()[1], true);
+      await bulkUpsertItems([recent('new', 0)]);
+      await ctx.reloadItems(true);
+      expect(ids()).toEqual(['new', 'a', 'b', 'c']);
+    });
+
+    it('drops an article just read on return when Unread is also on', async () => {
+      await ctx.setReadMode('unread');
+      await ctx.openItem(ctx.items()[1]);
+      expect(ids()).toEqual(['a', 'b', 'c']);
+      await ctx.closeReading();
+      expect(ids()).toEqual(['a', 'c']);
+    });
+
+    it('keeps read articles in Starred', async () => {
+      await ctx.toggleStar(ctx.items()[1]);
+      await ctx.markReadAndSync(ctx.items()[1], true);
+      ctx.toggleStarFilter();
+      await vi.waitFor(() => expect(ids()).toEqual(['b']));
+      await ctx.reloadItems();
+      expect(ids()).toEqual(['b']);
+    });
+
+    it('forgets that an article was shown when it is marked unread', async () => {
+      await recordShown(['a'], Date.now());
+      await ctx.markReadAndSync(ctx.items()[0], true);
+      await ctx.markReadAndSync(ctx.items()[0], false);
+      expect((await getShownCounts()).has('a')).toBe(false);
     });
   });
 

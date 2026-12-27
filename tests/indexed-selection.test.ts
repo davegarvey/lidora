@@ -2,7 +2,7 @@ import 'fake-indexeddb/auto';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { getDb } from '../src/db/open';
 import { bulkSetFlags, getFlag, reconcileItemFlags, FLAGS_RECONCILED_KEY } from '../src/db/flags';
-import { getItem, listForYouCandidates, listSelectedItems, markRead, toggleStar } from '../src/db/items';
+import { getItem, listSelectedItems, markRead, toggleStar } from '../src/db/items';
 import { rekeyFeedId } from '../src/db/feeds';
 import { mergeLibraries, readLibrarySnapshot } from '../src/db/library-transfer';
 import { applyRemoteState } from '../src/sync/apply';
@@ -53,11 +53,8 @@ describe('indexed article selection', () => {
       return { ids: ids(result), stored: result.hasStoredItems };
     }));
     expect(await read()).toEqual(expected);
-    const forYou = async () => (await listForYouCandidates(unread(feeds, 6))).items.map((entry) => entry.id).sort();
-    const candidates = await forYou();
     await reconcileItemFlags();
     expect(await read()).toEqual(expected);
-    expect(await forYou()).toEqual(candidates);
   });
 
   it('reads only matching records once the indexes are ready', async () => {

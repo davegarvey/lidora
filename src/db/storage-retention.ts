@@ -1,4 +1,5 @@
 import { getDb } from './open';
+import { pruneShown } from './shown';
 import type { Item } from './types';
 
 export const BODY_RETENTION_MS = 90 * 24 * 60 * 60 * 1000;
@@ -116,6 +117,8 @@ export async function runStorageRetention(now = Date.now()): Promise<{ bodies: n
     else await meta.delete('retention-item-cursor');
     await tx.done;
   }
+
+  await pruneShown(now);
 
   return { bodies: bodiesDeleted, items: itemsDeleted };
 }

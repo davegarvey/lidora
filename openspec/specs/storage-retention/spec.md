@@ -32,7 +32,7 @@ Each stored article SHALL record when it was most recently included in a success
 - **THEN** `lastSeenAt` SHALL be updated even when the device already has that item
 
 #### Scenario: Existing library receives a safe migration timestamp
-- **WHEN** a version 10 database is upgraded to version 12
+- **WHEN** a version 10 database is upgraded to version 13
 - **THEN** all existing items SHALL receive the migration time as `lastSeenAt`
 - **AND** feeds, items, flags, markers, statistics, settings and body records SHALL remain present
 
@@ -86,3 +86,11 @@ After a user's first feed subscription, the client SHALL request persistent brow
 #### Scenario: Large quota
 - **WHEN** the browser reports a quota of 13,218,000,000 bytes
 - **THEN** the quota SHALL be shown in GB, not MB
+
+### Requirement: Shown-article records expire
+Each cleanup pass SHALL delete records of shown articles last shown at least 60 days ago.
+
+#### Scenario: Old record
+- **WHEN** an article was last on screen 60 days ago
+- **THEN** its shown record SHALL be deleted
+- **AND** the article itself SHALL be unaffected

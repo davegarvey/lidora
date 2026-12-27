@@ -1,5 +1,5 @@
 import { openDB, type DBSchema, type IDBPDatabase, type IDBPTransaction, type StoreNames } from 'idb';
-import { DB_NAME, DB_VERSION, type Feed, type FeedStats, type Item, type ItemBody, type Meta, type ReadMarker } from './types';
+import { DB_NAME, DB_VERSION, type Feed, type FeedStats, type Item, type ItemBody, type Meta, type ReadMarker, type ShownArticle } from './types';
 import type { ItemFlag } from './flags';
 
 export interface RssReaderDB extends DBSchema {
@@ -15,7 +15,6 @@ export interface RssReaderDB extends DBSchema {
     value: Item;
     indexes: {
       'by-feed-published': [string, number];
-      'by-feed-created': [string, number];
       'by-guid': string;
       'by-published': number;
       'by-last-seen': [number, string];
@@ -54,14 +53,28 @@ export interface RssReaderDB extends DBSchema {
       'by-acknowledged': number;
     };
   };
+  shownArticles: {
+    key: string;
+    value: ShownArticle;
+    indexes: {
+      'by-last-shown': number;
+    };
+  };
 }
 
 type VersionChangeTransaction = IDBPTransaction<RssReaderDB, StoreNames<RssReaderDB>[], 'versionchange'>;
 
+interface LegacyItemIndexes {
+  indexNames: DOMStringList;
+  deleteIndex: (name: string) => void;
+}
+
 type StoredItemWithBodies = Item & { html?: string; extractedHtml?: string | null };
 
 const BODY_SPLIT_VERSION = 9;
-const PREVIOUS_VERSION = 10;
+const BODIES_VERSION = 10;
+const LAST_SEEN_VERSION = 11;
+const RECENT_COHORT_VERSION = 12;
 
 let dbPromise: Promise<IDBPDatabase<RssReaderDB>> | null = null;
 let dbStatus: DbStatus = 'idle';
@@ -88,7 +101,6 @@ function createLayout(db: IDBPDatabase<RssReaderDB>): void {
   db.createObjectStore('feeds', { keyPath: 'id' }).createIndex('by-url', 'url', { unique: false });
   const items = db.createObjectStore('items', { keyPath: 'id' });
   items.createIndex('by-feed-published', ['feedId', 'publishedAt']);
-  items.createIndex('by-feed-created', ['feedId', 'createdAt']);
   items.createIndex('by-guid', 'guid');
   items.createIndex('by-published', 'publishedAt');
   items.createIndex('by-last-seen', ['lastSeenAt', 'id']);
@@ -102,6 +114,11 @@ function createLayout(db: IDBPDatabase<RssReaderDB>): void {
   const markers = db.createObjectStore('readMarkers', { keyPath: 'id' });
   markers.createIndex('by-feed-id', 'feedId');
   markers.createIndex('by-acknowledged', 'acknowledged');
+  createShownStore(db);
+}
+
+function createShownStore(db: IDBPDatabase<RssReaderDB>): void {
+  db.createObjectStore('shownArticles', { keyPath: 'id' }).createIndex('by-last-shown', 'lastShownAt');
 }
 
 function createBodiesStore(db: IDBPDatabase<RssReaderDB>): void {
@@ -130,15 +147,15 @@ async function dropBodiesFromItems(db: IDBPDatabase<RssReaderDB>, transaction: V
 export async function upgradeDb<T extends DBSchema>(
   legacyDb: IDBPDatabase<T>,
   oldVersion: number,
-  newVersion: number | null,
+  _newVersion: number | null,
   legacyTransaction: IDBPTransaction<T, StoreNames<T>[], 'versionchange'>,
 ): Promise<void> {
   const db = legacyDb as unknown as IDBPDatabase<RssReaderDB>;
   const transaction = legacyTransaction as unknown as VersionChangeTransaction;
-  if (oldVersion === PREVIOUS_VERSION) {
+  if (oldVersion === BODIES_VERSION) {
+    createShownStore(db);
     const items = transaction.objectStore('items');
     items.createIndex('by-last-seen', ['lastSeenAt', 'id']);
-    if ((newVersion ?? DB_VERSION) >= 12) items.createIndex('by-feed-created', ['feedId', 'createdAt']);
     const now = Date.now();
     let cursor = await items.openCursor();
     while (cursor) {
@@ -147,17 +164,19 @@ export async function upgradeDb<T extends DBSchema>(
     }
     return;
   }
-  if (oldVersion === 11) {
-    transaction.objectStore('items').createIndex('by-feed-created', ['feedId', 'createdAt']);
+  if (oldVersion === LAST_SEEN_VERSION || oldVersion === RECENT_COHORT_VERSION) {
+    const items = transaction.objectStore('items') as unknown as LegacyItemIndexes;
+    if (items.indexNames.contains('by-feed-created')) items.deleteIndex('by-feed-created');
+    createShownStore(db);
     return;
   }
   if (oldVersion === BODY_SPLIT_VERSION) {
     transaction.done.catch(() => {});
     try {
       await dropBodiesFromItems(db, transaction);
+      createShownStore(db);
       const items = transaction.objectStore('items');
       items.createIndex('by-last-seen', ['lastSeenAt', 'id']);
-      if ((newVersion ?? DB_VERSION) >= 12) items.createIndex('by-feed-created', ['feedId', 'createdAt']);
       const now = Date.now();
       let cursor = await items.openCursor();
       while (cursor) {
