@@ -7,7 +7,7 @@ Replaying real post times shows that spreading the same number of checks by post
 ## What Changes
 
 - Estimate each feed's posts per day and derive its wait from that estimate, between 30 minutes and 6 hours.
-- Check again 90 minutes after finding a new post, then lengthen the wait while nothing further appears.
+- Check again 90 minutes after finding a new post, or 30 minutes for feeds with at least 12 posts a day, then lengthen the wait while nothing further appears.
 - Reduce the longest ordinary wait from 12 to 6 hours, however rarely a feed posts.
 - Store the estimate on the polled feed and seed existing feeds from retained items.
 - Ignore entries older than the 7-day retention period when deciding whether a feed has posted.

@@ -18,7 +18,7 @@ The server SHALL keep, per polled URL, a decaying average of new posts per day w
 
 ### Requirement: Wait between successful polls follows the posting rate
 
-The wait after a successful poll SHALL be between 30 minutes and 6 hours. It SHALL be the shorter of a wait based on the feed's estimated posts per day and a limit that starts at 90 minutes after a poll finds a new post and doubles with each poll that finds none. Upstream freshness hints and retry delays MAY lengthen a wait, up to 24 hours.
+The wait after a successful poll SHALL be between 30 minutes and 6 hours. It SHALL be the shorter of a wait based on the feed's estimated posts per day and a limit that starts after a poll finds a new post, at 90 minutes or at 30 minutes when the estimate is at least 12 posts per day, and doubles with each poll that finds none. Upstream freshness hints and retry delays MAY lengthen a wait, up to 24 hours.
 
 #### Scenario: Quiet feed
 - **WHEN** a feed that posts once a month has been unchanged for several polls
@@ -31,7 +31,8 @@ The wait after a successful poll SHALL be between 30 minutes and 6 hours. It SHA
 
 #### Scenario: Busy feed
 - **WHEN** a feed posts 80 times a day
-- **THEN** its wait SHALL be under an hour whether or not the last poll found a post
+- **THEN** its wait SHALL be 30 minutes after a poll that finds a post
+- **AND** its wait SHALL NOT exceed an hour while it keeps that rate
 
 ## MODIFIED Requirements
 

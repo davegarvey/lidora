@@ -73,7 +73,8 @@ Polling runs only when `FEED_POLLING = "true"` and the binding is present.
 The Worker checks for due feeds every 10 minutes; each feed's wait is
 between 30 minutes and 6 hours. It comes from an estimate of the feed's posts per
 day, weighted towards the last two weeks, and is at most 90 minutes after a poll
-that finds a new post, doubling with each unchanged poll. Failures and publisher
+that finds a new post (30 minutes for feeds with at least 12 posts a day),
+doubling with each unchanged poll. Failures and publisher
 hints can lengthen a wait to 24 hours: the poller honors upstream freshness
 headers and feed hints (`<ttl>`, `<sy:updatePeriod>`).
 The default batch is 50 feeds per run, which stays within Workers Paid limits

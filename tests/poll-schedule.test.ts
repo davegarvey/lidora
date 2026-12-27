@@ -15,7 +15,7 @@ const every = (gap: number, count: number) => Array.from({ length: count }, (_, 
 
 describe('poll schedule', () => {
   it('estimates a steady posting rate from entry dates', () => {
-    expect(initialPostRate(every(DAY / 4, 200), NOW).daily).toBeCloseTo(3.3, 0);
+    expect(initialPostRate(every(DAY / 4, 200), NOW).daily).toBeCloseTo(4, 0);
     expect(initialPostRate(every(30 * DAY, 10), NOW).daily).toBeLessThan(0.15);
   });
 
@@ -43,9 +43,14 @@ describe('poll schedule', () => {
     expect(waits).toEqual([1.5 * HOUR, 3 * HOUR, 6 * HOUR, 6 * HOUR, 6 * HOUR]);
   });
 
-  it('keeps a busy feed at its own pace after a post', () => {
-    expect(pollDelayMs(80, 0)).toBe(pollDelayMs(80, 5));
-    expect(pollDelayMs(80, 0)).toBeLessThan(HOUR);
+  it('checks a busy feed at the minimum wait after a post, relaxing to its own pace', () => {
+    expect([0, 1, 2, 40].map((streak) => pollDelayMs(80, streak))).toEqual([0.5 * HOUR, HOUR, HOUR, HOUR]);
+    expect(pollDelayMs(12, 0)).toBe(POLL_MIN_INTERVAL_MS);
+    expect(pollDelayMs(11, 0)).toBe(1.5 * HOUR);
+  });
+
+  it('recognises a busy feed from a body that covers a few hours', () => {
+    expect(initialPostRate(every(HOUR / 4, 20), NOW).daily).toBeGreaterThan(12);
   });
 
   it('assumes a moderate rate when no entry has a date', () => {
