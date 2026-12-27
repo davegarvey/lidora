@@ -6,3 +6,4 @@
 - [x] 1.4 Keep a presented For you list stable during background updates
 - [x] 1.5 Test ranking, storage, list stability, and phone and desktop browsing
 - [x] 1.6 Restore library backups made with database versions 11 and 12
+- [x] 1.7 Move open tabs to a new version when it is installed
