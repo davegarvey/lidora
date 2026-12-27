@@ -7,7 +7,7 @@ Orders automatic background feed refreshes around the reader's current scope so 
 ## Requirements
 
 ### Requirement: River scope is refreshed first
-Automatic background refreshes SHALL process stale feeds in tiered order: the current river scope first, then remaining feeds matching any active tags, then all other subscriptions. Refresh eligibility, learned cadence, error backoff and server-polling coverage SHALL be unchanged.
+Automatic background refreshes SHALL process stale feeds in tiered order: the current river scope first, then remaining feeds matching any active tags, then all other subscriptions. Within a tier, feeds SHALL be fetched in descending order of time since the last check divided by learned interval, with never-fetched feeds first. Refresh eligibility, learned cadence, error backoff and server-polling coverage SHALL be unchanged.
 
 #### Scenario: Single feed selected
 - **WHEN** a background refresh is due and a single feed is selected
@@ -31,7 +31,8 @@ Automatic background refreshes SHALL process stale feeds in tiered order: the cu
 
 #### Scenario: No selection
 - **WHEN** no feed or tag is selected
-- **THEN** all stale feeds SHALL be refreshed in the normal order
+- **THEN** all stale feeds SHALL form one tier
+- **AND** a feed that posts often SHALL be fetched before a quiet feed last checked at the same time
 
 #### Scenario: Selection resolves to no feeds
 - **WHEN** the current selection resolves to an empty river scope

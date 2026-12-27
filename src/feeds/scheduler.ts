@@ -25,10 +25,11 @@ const RATE_LIMIT_STATUSES = new Set([419, 429]);
 const QUIET_FAILURE_WINDOW_MS = 24 * 60 * 60 * 1000;
 const TRANSIENT_FAILURE_STATUSES = new Set([0, 408, 419, 425, 429]);
 const FEED_JITTER_WINDOW_MS = 15 * 60 * 1000;
+const FIRST_PROGRESS_RECONCILE_MS = 250;
 const PROGRESS_RECONCILE_MS = 1000;
 const PROGRESS_RECONCILE_COST_FACTOR = 4;
 const UNREACHABLE_STATUS = 0;
-export const COVERED_RECHECK_MS = 60 * 60 * 1000;
+export const ARRIVAL_RECHECK_MS = 60 * 60 * 1000;
 
 const [inFlight, setInFlight] = createSignal(0);
 const [feedErrors, setFeedErrors] = createSignal<Record<string, string>>({});
@@ -108,7 +109,7 @@ export interface RefreshOptions {
   forceAll?: boolean;
   target?: RefreshTarget;
   ignoreRetry?: boolean;
-  /** The reader has just arrived: fetch every due feed now, without jitter. */
+  /** The reader has just arrived: fetch every feed that is due or was last checked over an hour ago now, without jitter. */
   catchUp?: boolean;
 }
 
@@ -130,7 +131,8 @@ export async function refreshStaleFeeds(options: RefreshOptions = {}): Promise<v
       if (!mayRetry) return false;
     }
     if (forceAll) return true;
-    if (f.lastFetched != null && isServerCovered(f.id, now)) return catchUp && now - f.lastFetched > COVERED_RECHECK_MS;
+    if (catchUp && f.lastFetched != null && now - f.lastFetched > ARRIVAL_RECHECK_MS) return true;
+    if (f.lastFetched != null && isServerCovered(f.id, now)) return false;
     return (catchUp ? feedCadenceAt(f, now) : scheduledFeedDueAt(f, schedulerEpoch, now)) <= now;
   });
   await runRefresh(stale, { reload: !forceAll, prioritise: target === undefined && !forceAll });
@@ -167,12 +169,12 @@ async function runPrioritisedRefresh(
   reload: boolean,
 ): Promise<void> {
   const cycleStartedAt = Date.now();
-  const pending = [...feeds];
+  const pending = mostOverdueFirst(feeds, cycleStartedAt);
   const unfinished = new Set(feeds.map((feed) => feed.id));
   const earlyRiverKeys = new Set<string>();
   let reconciledArticleCount = storedArticleCount;
   let reconciledAt = cycleStartedAt;
-  let reconcileGapMs = PROGRESS_RECONCILE_MS;
+  let reconcileGapMs = FIRST_PROGRESS_RECONCILE_MS;
   let progressTimer: ReturnType<typeof setTimeout> | null = null;
   let progressReconcile: Promise<void> | null = null;
   const reconcile = async () => {
@@ -232,6 +234,12 @@ async function runPrioritisedRefresh(
   await progressReconcile;
   const failure = settled.find((result): result is PromiseRejectedResult => result.status === 'rejected');
   if (failure) throw failure.reason;
+}
+
+function mostOverdueFirst(feeds: Feed[], now: number): Feed[] {
+  const overdue = (feed: Feed) =>
+    feed.lastFetched == null ? Number.MAX_VALUE : (now - feed.lastFetched) / feed.learnedIntervalMs;
+  return [...feeds].sort((a, b) => overdue(b) - overdue(a));
 }
 
 export function stableFeedJitter(feedId: string): number {

@@ -1007,11 +1007,11 @@ describe('server coverage', () => {
   });
 
   it('re-checks covered feeds on arrival only when last checked over an hour ago', async () => {
-    const { refreshStaleFeeds, COVERED_RECHECK_MS } = await import('../src/feeds/scheduler');
+    const { refreshStaleFeeds, ARRIVAL_RECHECK_MS } = await import('../src/feeds/scheduler');
     const { setServerCoverage, clearServerCoverage } = await import('../src/sync/coverage');
     const day = 24 * 3_600_000;
-    await upsertFeed({ id: 'polled-old', url: 'https://polled-old.example/feed.xml', title: 'O', learnedIntervalMs: day, lastFetched: Date.now() - COVERED_RECHECK_MS - 1_000 });
-    await upsertFeed({ id: 'polled-recent', url: 'https://polled-recent.example/feed.xml', title: 'R', learnedIntervalMs: 1_800_000, lastFetched: Date.now() - COVERED_RECHECK_MS + 60_000 });
+    await upsertFeed({ id: 'polled-old', url: 'https://polled-old.example/feed.xml', title: 'O', learnedIntervalMs: day, lastFetched: Date.now() - ARRIVAL_RECHECK_MS - 1_000 });
+    await upsertFeed({ id: 'polled-recent', url: 'https://polled-recent.example/feed.xml', title: 'R', learnedIntervalMs: 1_800_000, lastFetched: Date.now() - ARRIVAL_RECHECK_MS + 60_000 });
     const calls: string[] = [];
     globalThis.fetch = (async (input: RequestInfo | URL) => {
       calls.push(decodeURIComponent(String(input)));
@@ -1031,6 +1031,30 @@ describe('server coverage', () => {
     } finally {
       clearServerCoverage();
     }
+  });
+
+  it('fetches quiet feeds on arrival once an hour old, but not on a scheduled run', async () => {
+    const { refreshStaleFeeds, ARRIVAL_RECHECK_MS } = await import('../src/feeds/scheduler');
+    const day = 24 * 60 * 60 * 1000;
+    const retryLater = { retryAt: Date.now() + day, attempts: 1, lastStatus: 503, lastRetryAfter: null };
+    await upsertFeed({ id: 'quiet-old', url: 'https://quiet-old.example/feed.xml', title: 'O', learnedIntervalMs: day, lastFetched: Date.now() - ARRIVAL_RECHECK_MS - 1_000 });
+    await upsertFeed({ id: 'quiet-recent', url: 'https://quiet-recent.example/feed.xml', title: 'R', learnedIntervalMs: day, lastFetched: Date.now() - ARRIVAL_RECHECK_MS + 60_000 });
+    await upsertFeed({ id: 'quiet-failing', url: 'https://quiet-failing.example/feed.xml', title: 'F', learnedIntervalMs: day, lastFetched: Date.now() - 3 * ARRIVAL_RECHECK_MS, refreshError: retryLater });
+    const calls: string[] = [];
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      calls.push(decodeURIComponent(String(input)));
+      return new Response(null, { status: 304 });
+    }) as unknown as typeof globalThis.fetch;
+
+    await refreshStaleFeeds();
+    expect(calls).toHaveLength(0);
+
+    await refreshStaleFeeds({ catchUp: true });
+    expect(calls).toHaveLength(1);
+    expect(calls[0]).toContain('https://quiet-old.example/');
+
+    await refreshStaleFeeds({ catchUp: true });
+    expect(calls).toHaveLength(1);
   });
 
   it('refreshes covered feeds again once coverage expires', async () => {
@@ -1209,6 +1233,49 @@ describe('catch-up on arrival', () => {
       await cycle;
     }
     expect(callback).toHaveBeenCalledTimes(2);
+  });
+
+  it('fetches the most overdue feeds first within the visible scope', async () => {
+    const { refreshStaleFeeds, setRefreshScopeProvider } = await import('../src/feeds/scheduler');
+    const lastFetched = Date.now() - 3 * HOUR;
+    const intervals: Array<[string, number]> = [['order-quiet', 24], ['order-daily', 12], ['order-busy', 0.5], ['order-hourly', 1], ['order-slow', 6]];
+    for (const [id, hours] of intervals) {
+      await upsertFeed({ id, url: `https://${id}.example/feed.xml`, title: id, learnedIntervalMs: hours * HOUR, lastFetched });
+    }
+    setRefreshScopeProvider(() => ({ riverScope: null, activeTags: [] }));
+    const calls: string[] = [];
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      calls.push(new URL(new URL(String(input), 'https://lidora.test').searchParams.get('url')!).hostname.replace('.example', ''));
+      return new Response(null, { status: 304 });
+    }) as unknown as typeof globalThis.fetch;
+
+    await refreshStaleFeeds({ catchUp: true });
+
+    expect(calls).toEqual(['order-busy', 'order-hourly', 'order-slow', 'order-daily', 'order-quiet']);
+  });
+
+  it('offers the first new articles within half a second while other feeds are pending', async () => {
+    const { refreshStaleFeeds, setRefreshScopeProvider, setOnRefresh } = await import('../src/feeds/scheduler');
+    const { markActive } = await import('../src/util/idle');
+    await seedDue(['pending-feed', 'ready-feed']);
+    markActive();
+    setRefreshScopeProvider(() => ({ riverScope: null, activeTags: [] }));
+    const callback = vi.fn(async () => {});
+    setOnRefresh(callback);
+    let release: (() => void) | undefined;
+    const pending = new Promise<void>((resolve) => { release = resolve; });
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      if (String(input).includes('pending-feed')) await pending;
+      return new Response(rssWithItems(['one']), { status: 200 });
+    }) as unknown as typeof globalThis.fetch;
+
+    const cycle = refreshStaleFeeds({ catchUp: true });
+    try {
+      await vi.waitFor(() => expect(callback).toHaveBeenCalledTimes(1), { timeout: 500 });
+    } finally {
+      release!();
+      await cycle;
+    }
   });
 
   it('spaces out reconciles that are expensive', async () => {
