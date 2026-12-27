@@ -1,6 +1,8 @@
 import { createEffect, createSignal, onMount, onCleanup, Show, type JSX } from 'solid-js';
 import { AppProvider, useApp } from './state';
-import { hashId, isStatsPath, itemIdFromHistoryState, parseItemIdFromUrl, parseSettingsPath } from './routing';
+import { hashId, historyState, isStatsPath, itemIdFromHistoryState, parseItemIdFromUrl, parseSettingsPath, sameListScope } from './routing';
+import { createOverlayHistory, useBackToClose } from './overlayHistory';
+import { isNarrowViewport } from './desktopLayout';
 import { navigateReaderByOffset } from './readerNavigation';
 import { BottomBar } from './components/BottomBar';
 import { Sidebar } from './components/Sidebar';
@@ -27,7 +29,7 @@ function Shell() {
     if (ctx.state.view === 'reading' && item) {
       document.title = `${item.title} — Lidora`;
     } else {
-      document.title = window.location.pathname === '/' ? 'Lidora RSS Reader' : 'Lidora';
+      document.title = ctx.state.view === 'river' ? 'Lidora RSS Reader' : 'Lidora';
     }
   });
 
@@ -128,7 +130,26 @@ function Shell() {
     if (migrationState() !== 'idle') return;
     nav(e);
   };
+  useBackToClose(() => ctx.state.sidebarOpen, () => ctx.setState({ sidebarOpen: false }));
+  useBackToClose(() => ctx.state.modal.kind !== 'none', () => {
+    if (ctx.state.modal.kind === 'confirm') document.querySelector('.confirm-dialog')?.dispatchEvent(new Event('cancel', { cancelable: true }));
+    else ctx.closeModal();
+  });
+  const handledByOverlay = createOverlayHistory({
+    ready: ctx.hydrated,
+    onList: () => ctx.state.view === 'river',
+    scope: () => ({ feedId: ctx.state.riverScope, tags: [...ctx.state.activeTags] }),
+  });
+  const restoreListScope = () => {
+    const saved = historyState().list;
+    if (!saved || !isNarrowViewport() || sameListScope(saved, { feedId: ctx.state.riverScope, tags: ctx.state.activeTags })) return;
+    const feed = ctx.feeds().find((entry) => entry.id === saved.feedId);
+    ctx.setState({ riverScope: feed?.id ?? null, activeTags: saved.tags, focusedIndex: -1 });
+    void ctx.saveSettingsPatch({ lastFeedUrl: feed?.url ?? null });
+    void ctx.reloadItems();
+  };
   const onPop = (event: PopStateEvent) => {
+    if (handledByOverlay()) return;
     const path = window.location.pathname;
     const settingsRoute = parseSettingsPath(path, { sync: true, syncKey: true });
     if (settingsRoute) {
@@ -139,8 +160,9 @@ function Shell() {
         sidebarOpen: false,
       });
     } else if (path === '/') {
-      if (ctx.state.view === 'reading') ctx.closeReading();
+      if (ctx.state.view === 'reading') void ctx.closeReading(true);
       else if (ctx.state.view === 'stats' || ctx.state.view === 'settings') ctx.setState({ view: 'river' });
+      restoreListScope();
     } else if (isStatsPath(path)) {
       ctx.setState({
         view: 'stats',
