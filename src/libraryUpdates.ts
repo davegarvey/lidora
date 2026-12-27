@@ -17,3 +17,18 @@ export function mergePresentedRecords(presented: readonly Item[], candidate: rea
   const candidateById = new Map(candidate.map((item) => [item.id, item]));
   return presented.map((item) => candidateById.get(item.id) ?? item);
 }
+
+function sameArticle(a: Item, b: Item): boolean {
+  const keys = new Set([...Object.keys(a), ...Object.keys(b)] as (keyof Item)[]);
+  keys.delete('lastSeenAt');
+  for (const key of keys) if (a[key] !== b[key]) return false;
+  return true;
+}
+
+export function reuseUnchangedRecords(presented: readonly Item[], next: readonly Item[]): Item[] {
+  const presentedById = new Map(presented.map((item) => [item.id, item]));
+  return next.map((item) => {
+    const existing = presentedById.get(item.id);
+    return existing && sameArticle(existing, item) ? existing : item;
+  });
+}

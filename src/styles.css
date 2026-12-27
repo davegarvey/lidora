@@ -1635,6 +1635,13 @@ a:hover { text-decoration: underline; }
   background: var(--base);
 }
 
+@supports (overflow-anchor: auto) {
+  .swipe-container {
+    content-visibility: auto;
+    contain-intrinsic-size: auto 130px;
+  }
+}
+
 .swipe-container .swipe-reveal {
   position: absolute;
   top: 0;
