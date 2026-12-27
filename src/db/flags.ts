@@ -4,6 +4,7 @@ export const READ_UNREAD = 0;
 export const READ_READ = 1;
 export const STAR_UNSTARRED = 0;
 export const STAR_STARRED = 1;
+export const FLAGS_RECONCILED_KEY = 'item-flags-reconciled';
 
 export interface ItemFlag {
   id: string;
@@ -44,11 +45,45 @@ export async function setFlag(flag: ItemFlag): Promise<void> {
 }
 
 export async function bulkSetFlags(flags: ItemFlag[]): Promise<void> {
+  if (flags.length === 0) return;
   const db = await getDb();
-  const tx = db.transaction('itemFlags', 'readwrite');
+  const tx = db.transaction(['items', 'itemFlags'], 'readwrite');
+  const itemsStore = tx.objectStore('items');
+  const flagsStore = tx.objectStore('itemFlags');
   for (const flag of flags) {
-    await tx.store.put(flag);
+    await flagsStore.put(flag);
+    const item = await itemsStore.get(flag.id);
+    const read = flagToRead(flag.read);
+    const starred = flagToStar(flag.starred);
+    if (item && (item.read !== read || item.starred !== starred)) await itemsStore.put({ ...item, read, starred });
   }
+  await tx.done;
+}
+
+/**
+ * Aligns article records with their flags once per library, so the flag
+ * indexes can answer filtered lists. Flags win because sync writes them for
+ * every article; earlier versions left older article records behind.
+ */
+export async function reconcileItemFlags(): Promise<void> {
+  const db = await getDb();
+  if ((await db.get('meta', FLAGS_RECONCILED_KEY))?.value === true) return;
+  const tx = db.transaction(['items', 'itemFlags', 'meta'], 'readwrite');
+  const itemsStore = tx.objectStore('items');
+  const flagsStore = tx.objectStore('itemFlags');
+  const [items, flags] = await Promise.all([itemsStore.getAll(), flagsStore.getAll()]);
+  const flagById = new Map(flags.map((flag) => [flag.id, flag]));
+  for (const item of items) {
+    const flag = flagById.get(item.id);
+    if (!flag) {
+      await flagsStore.put({ id: item.id, feedId: item.feedId, read: readToFlag(item.read), starred: starToFlag(item.starred) });
+      continue;
+    }
+    const read = flagToRead(flag.read);
+    const starred = flagToStar(flag.starred);
+    if (item.read !== read || item.starred !== starred) await itemsStore.put({ ...item, read, starred });
+  }
+  await tx.objectStore('meta').put({ key: FLAGS_RECONCILED_KEY, value: true });
   await tx.done;
 }
 

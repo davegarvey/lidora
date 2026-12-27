@@ -110,7 +110,7 @@ export async function rekeyFeedId(fromId: string, toId: string): Promise<void> {
 
   const sourceFlags = await flags.index('by-feed-id').getAll(IDBKeyRange.only(fromId));
   for (const sourceFlag of sourceFlags) {
-    const targetId = `${toId}::${sourceFlag.id.slice(sourceFlag.id.lastIndexOf('::') + 2)}`;
+    const targetId = `${toId}::${sourceFlag.id.slice(fromId.length + 2)}`;
     const targetFlag = await flags.get(targetId);
     const mergedFlag: ItemFlag = targetFlag
       ? {
@@ -126,7 +126,7 @@ export async function rekeyFeedId(fromId: string, toId: string): Promise<void> {
 
   const sourceMarkers = await markers.index('by-feed-id').getAll(IDBKeyRange.only(fromId));
   for (const sourceMarker of sourceMarkers) {
-    const targetId = `${toId}::${sourceMarker.id.slice(sourceMarker.id.lastIndexOf('::') + 2)}`;
+    const targetId = `${toId}::${sourceMarker.id.slice(fromId.length + 2)}`;
     const targetMarker = await markers.get(targetId);
     const mergedMarker: ReadMarker = targetMarker
       ? { ...targetMarker, feedId: toId, acknowledged: targetMarker.acknowledged === 0 || sourceMarker.acknowledged === 0 ? 0 : 1 }

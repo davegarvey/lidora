@@ -13,6 +13,7 @@ import { pairingErrorMessage } from './sync/pairing';
 import { writeItemHistory, parseItemIdFromUrl, hashId, isStatsPath, itemIdFromHistoryState, parseSettingsPath, settingsUrl } from './routing';
 import type { SettingsSection } from './routing';
 import { getMeta, setMeta } from './db/meta';
+import { reconcileItemFlags } from './db/flags';
 import { addArrivals, countAbove, createIdleJump, normalizeNewArticles } from './arrivalsAbove';
 import { DEFAULT_SETTINGS, DEFAULT_STATS_SORT, SIDEBAR_WIDTH_DEFAULT, SIDEBAR_WIDTH_MAX, SIDEBAR_WIDTH_MIN } from './db/types';
 import type { AppSettings, StatsSortColumn, StatsSortDirection, StatsSortPreference, ThemePreference } from './db/types';
@@ -564,7 +565,9 @@ export const AppProvider: ParentComponent = (props) => {
         const anchorOffset = anchor ? anchor.getBoundingClientRect().top - riverTop : null;
         const previousList = items();
         const previousAnchorIndex = anchorId ? previousList.findIndex((item) => item.id === anchorId) : -1;
-        const focusedId = (document.activeElement instanceof Element ? document.activeElement.closest<HTMLElement>('[data-item-id]')?.dataset.itemId : undefined)
+        const focusedRow = document.activeElement instanceof Element ? document.activeElement.closest<HTMLElement>('[data-item-id]') : null;
+        const focusedControl = focusedRow ? [...focusedRow.querySelectorAll('button')].findIndex((button) => button === document.activeElement) : -1;
+        const focusedId = focusedRow?.dataset.itemId
           ?? previousList[state.focusedIndex]?.id;
         setHasScopedItems(result.hasStoredItems);
         const retained = state.view === 'reading' ? storedItems().find((item) => item.id === state.currentItem?.id) : undefined;
@@ -627,7 +630,7 @@ export const AppProvider: ParentComponent = (props) => {
                 const nextAnchor = [...(nextRiver?.querySelectorAll<HTMLElement>('[data-item-id]') ?? [])].find((row) => row.dataset.itemId === restoreAnchorId);
                 const nextTopbar = document.querySelector<HTMLElement>('.topbar');
                 const nextTopbarBottom = nextTopbar && getComputedStyle(nextTopbar).display !== 'none' ? nextTopbar.getBoundingClientRect().bottom : 0;
-                if (restoreFocusId) [...(nextRiver?.querySelectorAll<HTMLElement>('[data-item-id]') ?? [])].find((row) => row.dataset.itemId === restoreFocusId)?.querySelector<HTMLElement>('button')?.focus({ preventScroll: true });
+                if (restoreFocusId && focusedRow) [...(nextRiver?.querySelectorAll<HTMLElement>('[data-item-id]') ?? [])].find((row) => row.dataset.itemId === restoreFocusId)?.querySelectorAll<HTMLElement>('button')[Math.max(0, focusedControl)]?.focus({ preventScroll: true });
                 if (restoreFocusId) setState({ focusedIndex: result.items.findIndex((item) => item.id === restoreFocusId) });
                 if (nextRiver && nextAnchor && restoreOffset !== null) ignoreScrollInputUntil = Date.now() + 150;
                 if (nextRiver && nextAnchor && restoreOffset !== null) nextRiver.scrollTo({ top: nextRiver.scrollTop + nextAnchor.getBoundingClientRect().top - Math.max(nextRiver.getBoundingClientRect().top, nextTopbarBottom) - restoreOffset, behavior: 'instant' as ScrollBehavior });
@@ -1161,6 +1164,7 @@ export const AppProvider: ParentComponent = (props) => {
         if (disposed) return;
       }
     }
+    void reconcileItemFlags().catch((e: unknown) => console.error('Failed to reconcile article flags:', e));
     setRefreshScopeProvider(() => ({ riverScope: state.riverScope, activeTags: state.activeTags }));
     setOnRefresh(async () => { if (readMigrationState() === 'idle' && manualRefreshDepth === 0 && !isIdle()) await reloadBoth(); });
     setOnSync(async (force) => {
