@@ -130,4 +130,8 @@ body is not parsed or written again.
 
 Migration `server/migrations-poll/0004_adaptive_polling.sql` adds
 `unchanged_streak` to `polled_feeds` so consecutive unchanged polls back off
-exponentially up to 12 hours and snap back to 30 minutes when new items arrive.
+exponentially and return to frequent checks when new items arrive.
+
+Migration `server/migrations-poll/0005_post_rates.sql` adds `post_rate` (estimated
+posts per day) and `post_rate_at` to `polled_feeds`, estimated for existing feeds
+from their retained entries. The poller uses them to choose each feed's wait.

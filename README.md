@@ -8,7 +8,7 @@ provides multi-device sync and AI agent integration.
 
 - **Local-only**: subscriptions, items, read/starred state, and lifetime reading statistics live in IndexedDB.
 - **Multi-device sync**: optional D1-backed sync via Cloudflare Workers (pairing-code based), including exact group read-once deduplication and approximate observed volume. You can delete your server-side sync data from Settings → Server data.
-- **Server-side polling**: on Workers, synced subscriptions are polled adaptively (every 30 minutes for active feeds, backing off up to 12 hours for quiet feeds), so items published while no device is open still arrive. Synced devices then leave the feeds the server is polling successfully to the server and pull its entries every 15 minutes while in use, rather than fetching each feed themselves.
+- **Server-side polling**: on Workers, synced subscriptions are polled adaptively (as often as every 30 minutes for busy feeds and at least every 6 hours for quiet ones, based on how often each feed posts), so items published while no device is open still arrive. Synced devices then leave the feeds the server is polling successfully to the server and pull its entries every 15 minutes while in use, rather than fetching each feed themselves.
 - **Refresh while in use**: automatic refreshes pause when the page is hidden or after 5 minutes without input. Opening the app, returning to it after a break or reconnecting refreshes every due feed at once, and new articles are offered as they arrive rather than after the slowest feed. Selected feed and tag scopes are fetched first, followed by other feeds matching the active tags, and the selected scope is reconciled before the remaining feeds finish.
 - **Quiet library updates**: one neutral header spinner covers fetching, processing and applying updates; refresh buttons and individual feed rows stay still. Background arrivals stay out of the current article order until you choose `Show N new` (or `Show updates`). Set **New articles** in Appearance to `Add` to apply them as they arrive while keeping your place, with an `N new above` action in the list header when they land above the viewport, or to `Go to top` to also return to them after three seconds without input; this preference is local to each device and defaults to `Wait`. Explicit refreshes and new filters still apply immediately.
 - **AI agent connector**: a remote MCP server with OAuth lets chat and coding agents read subscriptions, statistics and recent articles, and manage subscriptions, after one approval. An OpenAPI document describes the sync API for other tools.
@@ -70,9 +70,12 @@ npx wrangler d1 create sift-poll
 
 Copy the returned database ID into the `POLL_DB` entry in `wrangler.toml`.
 Polling runs only when `FEED_POLLING = "true"` and the binding is present.
-The Worker checks for due feeds every 10 minutes; active feeds are scheduled
-every 30 minutes and quiet feeds back off exponentially up to 12 hours, while
-honoring upstream freshness headers and feed hints (`<ttl>`, `<sy:updatePeriod>`).
+The Worker checks for due feeds every 10 minutes; each feed's wait is
+between 30 minutes and 6 hours. It comes from an estimate of the feed's posts per
+day, weighted towards the last two weeks, and is at most 90 minutes after a poll
+that finds a new post, doubling with each unchanged poll. Failures and publisher
+hints can lengthen a wait to 24 hours: the poller honors upstream freshness
+headers and feed hints (`<ttl>`, `<sy:updatePeriod>`).
 The default batch is 50 feeds per run, which stays within Workers Paid limits
 (above the Free plan's 50 subrequests per invocation). Remove `FEED_POLLING` to
 disable polling; browsers continue fetching feeds either way.
@@ -294,8 +297,8 @@ cache, cooldowns and request governor as `/feed`. It stores, per feed URL and
 without any sync key, each new entry's title, link, author, date, excerpt,
 thumbnail URL (which can come from an RSS image enclosure) and feed HTML when
 that is at most 64 KiB, together with the URL's validators and next poll
-time. Entries are deleted 7 days after they were first seen, and polling
-state is deleted once no group subscribes to
+time and an estimate of its posts per day. Entries are deleted 7 days after
+they were first seen, and polling state is deleted once no group subscribes to
 the URL. `/sync/pull` records when a group was last active, at most once an
 hour, whether or not polling is enabled; polling and account retention both
 use it. Devices fetch these entries with `/sync/items` (or combined `/sync/bundle` on regular pulls) and keep only entries

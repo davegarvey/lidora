@@ -32,13 +32,13 @@ function makeSyncKey(label: string): string {
   return (label + 'xxxxxxxxxxxxxxxxxxxxxx').slice(0, 22).replace(/[^A-Za-z0-9_-]/g, 'x');
 }
 
-function rss(entries: Array<{ guid: string; title?: string; html?: string }>): string {
+function rss(entries: Array<{ guid: string; title?: string; html?: string; pubDate?: string }>): string {
   const items = entries.map((e) => `
     <item>
       <guid>${e.guid}</guid>
       <title>${e.title ?? e.guid}</title>
       <link>http://93.184.216.34/${encodeURIComponent(e.guid)}</link>
-      <pubDate>Mon, 01 Jan 2024 00:00:00 GMT</pubDate>
+      <pubDate>${e.pubDate ?? 'Mon, 01 Jan 2024 00:00:00 GMT'}</pubDate>
       <description>Summary of ${e.guid}</description>
       ${e.html ? `<content:encoded><![CDATA[${e.html}]]></content:encoded>` : ''}
     </item>`).join('');
@@ -607,8 +607,12 @@ describe('server feed polling', () => {
     }
   });
 
-  it('backs off unchanged feeds adaptively up to 12 hours and snaps back on new items', async () => {
-    let body = rss([{ guid: 'one' }]);
+  it('schedules polls from posting history and checks sooner when a quiet feed posts', async () => {
+    const day = 24 * 60 * 60_000;
+    const hour = 60 * 60_000;
+    const post = (guid: string, ageMs: number) => ({ guid, pubDate: new Date(Date.now() - ageMs).toUTCString() });
+    const quiet = [30, 60, 90].map((days) => post(`old-${days}`, days * day));
+    let body = rss(quiet);
     let etag = '"v1"';
     const upstream: Upstream = {
       requests: [],
@@ -623,30 +627,31 @@ describe('server feed polling', () => {
       await pull(mf, key);
 
       const db = await pollDb(mf);
-      await runCron(mf);
-      let row = await db.prepare('SELECT unchanged_streak, next_poll_at, updated_at FROM polled_feeds WHERE feed_url = ?')
-        .bind(url).first<{ unchanged_streak: number; next_poll_at: number; updated_at: number }>();
-      expect(row?.unchanged_streak).toBe(0);
-      expect(row!.next_poll_at - row!.updated_at).toBe(30 * 60_000);
-
-      for (const expectedHours of [1, 2, 4]) {
+      const poll = async () => {
         await clearFeedCache(mf, url);
         await db.prepare('UPDATE polled_feeds SET next_poll_at = 0 WHERE feed_url = ?').bind(url).run();
         await runCron(mf);
-        row = await db.prepare('SELECT unchanged_streak, next_poll_at, updated_at FROM polled_feeds WHERE feed_url = ?')
-          .bind(url).first<{ unchanged_streak: number; next_poll_at: number; updated_at: number }>();
-        expect(row!.next_poll_at - row!.updated_at).toBe(expectedHours * 60 * 60_000);
-      }
+        const row = await db.prepare('SELECT post_rate, next_poll_at, updated_at FROM polled_feeds WHERE feed_url = ?')
+          .bind(url).first<{ post_rate: number; next_poll_at: number; updated_at: number }>();
+        return { rate: row!.post_rate, wait: row!.next_poll_at - row!.updated_at };
+      };
 
-      body = rss([{ guid: 'one' }, { guid: 'two' }]);
+      expect((await poll()).wait).toBe(1.5 * hour);
+      await db.prepare('UPDATE polled_feeds SET unchanged_streak = 5').run();
+      const unchanged = await poll();
+      expect(unchanged.wait).toBe(6 * hour);
+
+      body = rss([...quiet, post('resurfaced', 20 * day)]);
       etag = '"v2"';
-      await clearFeedCache(mf, url);
-      await db.prepare('UPDATE polled_feeds SET next_poll_at = 0 WHERE feed_url = ?').bind(url).run();
-      await runCron(mf);
-      row = await db.prepare('SELECT unchanged_streak, next_poll_at, updated_at FROM polled_feeds WHERE feed_url = ?')
-        .bind(url).first<{ unchanged_streak: number; next_poll_at: number; updated_at: number }>();
-      expect(row?.unchanged_streak).toBe(0);
-      expect(row!.next_poll_at - row!.updated_at).toBe(30 * 60_000);
+      const resurfaced = await poll();
+      expect(resurfaced.wait).toBe(6 * hour);
+      expect(resurfaced.rate).toBeCloseTo(unchanged.rate, 3);
+
+      body = rss([...quiet, post('new', 60_000)]);
+      etag = '"v3"';
+      const active = await poll();
+      expect(active.wait).toBe(1.5 * hour);
+      expect(active.rate).toBeGreaterThan(unchanged.rate);
     } finally {
       await mf.dispose();
     }
