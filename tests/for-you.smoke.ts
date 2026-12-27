@@ -31,7 +31,7 @@ async function seed(page: Page) {
   await expect(page.locator('.river-item')).toHaveCount(FEEDS * PER_FEED);
 }
 
-const titles = (page: Page) => page.locator('.river-item .title').allInnerTexts();
+const titles = (page: Page) => page.locator('.river-item .title').allTextContents();
 
 const shown = (page: Page) => page.evaluate(async () => {
   const db = await new Promise<IDBDatabase>((resolve) => {
