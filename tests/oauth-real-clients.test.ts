@@ -118,6 +118,24 @@ describe.each(runtimes)('%s client metadata and OAuth integration', (runtime) =>
     expect((await exchange(fetcher, request, code, { client_assertion_type: 'urn:ietf:params:oauth:client-assertion-type:jwt-bearer', client_assertion: assertion })).status).toBe(400);
   }, 30_000);
 
+  it('refuses the JWT bearer grant that ChatGPT declares but Lidora does not support', async () => {
+    const { privateKey, publicKey } = await generateKeyPair('RS256');
+    const key = { ...await exportJWK(publicKey), alg: 'RS256', kid: 'test-key', use: 'sig' };
+    const fetcher = await setup(runtime, { [chatgpt.client_id as string]: chatgpt, [chatgpt.jwks_uri as string]: { keys: [key] } });
+    const request = await pending(fetcher, { client: chatgpt, scopes: 'read write' });
+    await approve(fetcher, request);
+    const jwtBearer = 'urn:ietf:params:oauth:grant-type:jwt-bearer';
+    expect(chatgpt.grant_types).toContain(jwtBearer);
+    const metadata = await (await fetcher(`/.well-known/oauth-authorization-server${request.prefix}`)).json() as { grant_types_supported: string[] };
+    expect(metadata.grant_types_supported).not.toContain(jwtBearer);
+    const sign = () => new SignJWT({}).setProtectedHeader({ alg: 'RS256', kid: 'test-key' }).setIssuer(chatgpt.client_id as string).setSubject(chatgpt.client_id as string).setAudience(request.metadata.token_endpoint).setIssuedAt().setExpirationTime('1m').setJti(crypto.randomUUID()).sign(privateKey);
+    const response = await fetcher(request.prefix + '/oauth2/token', form({ grant_type: jwtBearer, assertion: await sign(), scope: 'read write', client_id: chatgpt.client_id as string, resource: request.resource, client_assertion_type: 'urn:ietf:params:oauth:client-assertion-type:jwt-bearer', client_assertion: await sign() }));
+    expect(response.status).toBe(400);
+    const body = await response.json() as Record<string, unknown>;
+    expect(body.error).toBe('unsupported_grant_type');
+    expect(body.access_token).toBeUndefined();
+  }, 30_000);
+
   it('runs DCR, consent, PKCE, refresh and revocation through the same provider', async () => {
     const fetcher = await setup(runtime, {});
     const request = await connected(fetcher);
