@@ -29,6 +29,7 @@ describe('self-hosted SQLite D1 adapter', () => {
       { name: '0003_feed_body_hash.sql' },
       { name: '0004_adaptive_polling.sql' },
       { name: '0005_post_rates.sql' },
+      { name: '0006_expired_items.sql' },
     ]);
 
     await sync.prepare('INSERT INTO users (sync_key, created_at) VALUES (?, ?)')

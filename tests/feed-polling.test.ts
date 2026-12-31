@@ -394,7 +394,7 @@ describe('server feed polling', () => {
         ? new Response(null, { status: 301, headers: { Location: newUrl } })
         : new Response(rss(upstream.requests.filter((request) => request.endsWith('/new.xml')).length === 1
           ? [{ guid: 'shared' }]
-          : [{ guid: 'shared' }, { guid: url.pathname === '/new.xml' ? 'from-new' : 'edited' }]), {
+          : [{ guid: 'shared' }, { guid: url.pathname === '/new.xml' ? 'from-new' : 'edited' }, { guid: 'gone' }]), {
           headers: { ETag: upstream.requests.filter((request) => request.endsWith('/new.xml')).length === 1 ? '"new"' : '"new-2"' },
         }),
     };
@@ -420,6 +420,7 @@ describe('server feed polling', () => {
       expect(first).toEqual({ redirect_url: newUrl, redirect_observations: 1 });
       expect(await registeredUrls(mf)).toEqual([oldUrl]);
 
+      await (await pollDb(mf)).prepare('INSERT INTO expired_items (feed_url, guid) VALUES (?, ?)').bind(oldUrl, 'gone').run();
       await push(mf, editedKey, [{ feedId: 'edited-feed-id', feedUrl: editedUrl, deleted: 0 }]);
       await clearFeedCache(mf, oldUrl);
       await (await pollDb(mf)).prepare('UPDATE polled_feeds SET next_poll_at = 0 WHERE feed_url = ?').bind(oldUrl).run();
@@ -438,6 +439,9 @@ describe('server feed polling', () => {
         'SELECT guid FROM polled_items WHERE feed_url = ? ORDER BY guid',
       ).bind(newUrl).all<{ guid: string }>();
       expect(itemRows.results.map((row) => row.guid)).toEqual(['from-new', 'shared']);
+      const expiredRows = await (await pollDb(mf)).prepare('SELECT feed_url, guid FROM expired_items')
+        .all<{ feed_url: string; guid: string }>();
+      expect(expiredRows.results).toEqual([{ feed_url: newUrl, guid: 'gone' }]);
       expect(feedRequests(upstream, '/old.xml')).toBe(2);
     } finally {
       await mf.dispose();
@@ -746,6 +750,76 @@ describe('poll maintenance', () => {
 
       await runCron(mf);
       expect(feedRequests(upstream, '/keep.xml')).toBe(1);
+    } finally {
+      await mf.dispose();
+    }
+  });
+
+  it('does not store expired entries again while the feed lists them', async () => {
+    const url = 'http://93.184.216.34/expiring.xml';
+    let listed = ['old', 'kept'];
+    const upstream: Upstream = { requests: [], respond: () => new Response(rss(listed.map((guid) => ({ guid })))) };
+    const mf = await createMf(upstream);
+    try {
+      const key = makeSyncKey('expiring');
+      await register(mf, key);
+      await subscribe(mf, key, 'f', url);
+      await pull(mf, key);
+      await runCron(mf);
+      const db = await pollDb(mf);
+      const guids = async (table: 'polled_items' | 'expired_items') =>
+        (await db.prepare(`SELECT guid FROM ${table} WHERE feed_url = ? ORDER BY guid`).bind(url).all<{ guid: string }>())
+          .results.map((row) => row.guid);
+      const pollListing = async (next: string[]) => {
+        listed = next;
+        await clearFeedCache(mf, url);
+        await db.prepare('UPDATE polled_feeds SET next_poll_at = 0').run();
+        await runCron(mf);
+      };
+
+      await db.prepare("UPDATE polled_items SET first_seen_at = 0 WHERE guid = 'old'").run();
+      await forceMaintenance(mf);
+      expect(await guids('polled_items')).toEqual(['kept']);
+      expect(await guids('expired_items')).toEqual(['old']);
+
+      await pollListing(['new', 'old', 'kept']);
+      expect(await guids('polled_items')).toEqual(['kept', 'new']);
+      expect(await guids('expired_items')).toEqual(['old']);
+
+      await pollListing([]);
+      expect(await guids('expired_items')).toEqual(['old']);
+
+      await pollListing(['new', 'kept']);
+      expect(await guids('polled_items')).toEqual(['kept', 'new']);
+      expect(await guids('expired_items')).toEqual([]);
+    } finally {
+      await mf.dispose();
+    }
+  });
+
+  it('forgets expired entries of feeds nobody follows', async () => {
+    const url = 'http://93.184.216.34/left.xml';
+    const upstream: Upstream = { requests: [], respond: () => new Response(rss([{ guid: 'a' }, { guid: 'b' }])) };
+    const mf = await createMf(upstream);
+    try {
+      const key = makeSyncKey('left');
+      await register(mf, key);
+      await subscribe(mf, key, 'f', url);
+      await pull(mf, key);
+      await runCron(mf);
+      const db = await pollDb(mf);
+      await db.prepare("UPDATE polled_items SET first_seen_at = 0 WHERE guid = 'a'").run();
+      await forceMaintenance(mf);
+      const expired = async () => (await db.prepare('SELECT COUNT(*) AS n FROM expired_items').first<{ n: number }>())!.n;
+      expect(await expired()).toBe(1);
+
+      await push(mf, key, [{ feedId: 'f', deleted: 1 }]);
+      await db.prepare('UPDATE polled_items SET first_seen_at = 0').run();
+      await forceMaintenance(mf);
+      expect(await registeredUrls(mf)).toEqual([]);
+      expect(await expired()).toBe(0);
+      const remaining = await db.prepare('SELECT COUNT(*) AS n FROM polled_items').first<{ n: number }>();
+      expect(remaining?.n).toBe(0);
     } finally {
       await mf.dispose();
     }

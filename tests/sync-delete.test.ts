@@ -309,11 +309,12 @@ describe('DELETE /sync/account and polling', () => {
         .prepare('INSERT INTO polled_items (feed_url, guid, title, excerpt, first_seen_at) VALUES (?, ?, ?, ?, ?)')
         .bind(url, 'g1', 'Title', 'Excerpt', Date.now())
         .run();
+      await poll.prepare('INSERT INTO expired_items (feed_url, guid) VALUES (?, ?)').bind(url, 'g0').run();
     }
     return { alice, bob, shared, aliceOnly, privateFeed };
   }
 
-  async function polledUrls(mf: Miniflare, table: 'polled_feeds' | 'polled_items'): Promise<string[]> {
+  async function polledUrls(mf: Miniflare, table: 'polled_feeds' | 'polled_items' | 'expired_items'): Promise<string[]> {
     const rows = await (await pollDb(mf))
       .prepare(`SELECT DISTINCT feed_url FROM ${table} ORDER BY feed_url`)
       .all<{ feed_url: string }>();
@@ -330,6 +331,7 @@ describe('DELETE /sync/account and polling', () => {
 
       expect(await polledUrls(mf, 'polled_feeds')).toEqual([shared]);
       expect(await polledUrls(mf, 'polled_items')).toEqual([shared]);
+      expect(await polledUrls(mf, 'expired_items')).toEqual([shared]);
     } finally {
       await mf.dispose();
     }
