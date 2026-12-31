@@ -299,8 +299,9 @@ without any sync key, each new entry's title, link, author, date, excerpt,
 thumbnail URL (which can come from an RSS image enclosure) and feed HTML when
 that is at most 64 KiB, together with the URL's validators and next poll
 time and an estimate of its posts per day. Entries are deleted 7 days after
-they were first seen, and polling state is deleted once no group subscribes to
-the URL. `/sync/pull` records when a group was last active, at most once an
+they were first seen. While the feed still lists a deleted entry, the server
+keeps its identifier so that it is not stored again. Polling state is deleted
+once no group subscribes to the URL. `/sync/pull` records when a group was last active, at most once an
 hour, whether or not polling is enabled; polling and account retention both
 use it. Devices fetch these entries with `/sync/items` (or combined `/sync/bundle` on regular pulls) and keep only entries
 they do not already hold. The final page of `/sync/items` also lists the

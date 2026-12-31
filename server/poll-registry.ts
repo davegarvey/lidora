@@ -49,6 +49,7 @@ export async function removeUnsubscribedPolledFeeds(
     const json = JSON.stringify(orphaned);
     await pollDb.batch([
       pollDb.prepare('DELETE FROM polled_items WHERE feed_url IN (SELECT value FROM json_each(?))').bind(json),
+      pollDb.prepare('DELETE FROM expired_items WHERE feed_url IN (SELECT value FROM json_each(?))').bind(json),
       pollDb.prepare('DELETE FROM polled_feeds WHERE feed_url IN (SELECT value FROM json_each(?))').bind(json),
     ]);
   }

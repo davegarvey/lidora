@@ -135,3 +135,8 @@ exponentially and return to frequent checks when new items arrive.
 Migration `server/migrations-poll/0005_post_rates.sql` adds `post_rate` (estimated
 posts per day) and `post_rate_at` to `polled_feeds`, estimated for existing feeds
 from their retained entries. The poller uses them to choose each feed's wait.
+
+Migration `server/migrations-poll/0006_expired_items.sql` adds `expired_items`, the
+feed URL and guid of entries deleted after 7 days. The poller does not store
+these again. It drops each one once a changed feed body no longer lists it, and
+all of a URL's rows when the URL leaves the registry.

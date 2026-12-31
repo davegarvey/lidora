@@ -49,8 +49,8 @@ export function updatePostRate(rate: PostRate, newPosts: number, now: number): P
 }
 
 /**
- * Entries older than the retention period are usually ones that expired from
- * the poll database and were stored again, so they do not count as new posts.
+ * Entries older than the retention period are usually back-catalogue rather
+ * than fresh posts, so they do not count as new.
  * Undated entries cannot be told apart, so a batch of them counts once.
  */
 export function countNewPosts(publishedTimes: (number | null)[], oldestCounted: number): number {

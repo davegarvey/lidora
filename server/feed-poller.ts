@@ -2,9 +2,9 @@
  * Server-side feed polling for synced accounts (opt-in via FEED_POLLING and
  * a POLL_DB binding).
  *
- * The poll database holds a registry of feed URLs to poll (`polled_feeds`)
- * and the entries found (`polled_items`), keyed by URL and never by sync
- * key. Subscribing adds a URL to the registry; a daily maintenance pass
+ * The poll database holds a registry of feed URLs to poll (`polled_feeds`),
+ * the entries found (`polled_items`) and the GUIDs of expired entries a feed
+ * may still list (`expired_items`), keyed by URL and never by sync key. Subscribing adds a URL to the registry; a daily maintenance pass
  * rebuilds it from the live subscriptions of active accounts (capped per
  * account) and deletes expired entries. Each run polls a bounded batch of
  * due URLs through the same cache, cooldowns and origin governor as
@@ -265,7 +265,10 @@ async function migrateConfirmedFeedUrl(
        SELECT ?, guid, title, link, author, published_at, excerpt, html, thumbnail, first_seen_at
        FROM polled_items WHERE feed_url = ?`,
     ).bind(newUrl, oldUrl),
+    pollDb.prepare('INSERT OR IGNORE INTO expired_items (feed_url, guid) SELECT ?, guid FROM expired_items WHERE feed_url = ?')
+      .bind(newUrl, oldUrl),
     pollDb.prepare('DELETE FROM polled_items WHERE feed_url = ?').bind(oldUrl),
+    pollDb.prepare('DELETE FROM expired_items WHERE feed_url = ?').bind(oldUrl),
     pollDb.prepare('DELETE FROM polled_feeds WHERE feed_url = ?').bind(oldUrl),
   ]);
   return true;
@@ -428,12 +431,24 @@ async function pollFeed(syncDb: D1Database, pollDb: D1Database, feed: DueFeed, n
   let newItems = candidateItems;
   if (candidateItems.length > 0) {
     const existing = await pollDb
-      .prepare('SELECT guid FROM polled_items WHERE feed_url = ?')
-      .bind(feedUrl)
-      .all<{ guid: string }>();
+      .prepare(
+        `SELECT guid, 0 AS expired FROM polled_items WHERE feed_url = ?
+         UNION ALL
+         SELECT guid, 1 AS expired FROM expired_items WHERE feed_url = ?`,
+      )
+      .bind(feedUrl, feedUrl)
+      .all<{ guid: string; expired: number }>();
     if (existing.results.length > 0) {
       const knownGuids = new Set(existing.results.map((row) => row.guid));
       newItems = candidateItems.filter((item) => !knownGuids.has(item.guid));
+      const listedGuids = new Set(parsed.items.map((item) => item.guid));
+      const unlisted = existing.results.filter((row) => row.expired === 1 && !listedGuids.has(row.guid)).map((row) => row.guid);
+      if (unlisted.length > 0) {
+        await pollDb
+          .prepare('DELETE FROM expired_items WHERE feed_url = ? AND guid IN (SELECT value FROM json_each(?))')
+          .bind(feedUrl, JSON.stringify(unlisted))
+          .run();
+      }
     }
   }
 
@@ -565,18 +580,28 @@ export async function runPollMaintenance(syncDb: D1Database, pollDb: D1Database,
   const removed = [...registered].filter((url) => !wanted.has(url));
   const statements = [
     ...chunk(added, URL_CHUNK_SIZE).map((urls) => registerStatement(pollDb, urls, now)),
-    ...chunk(removed, URL_CHUNK_SIZE).map((urls) =>
-      pollDb.prepare('DELETE FROM polled_feeds WHERE feed_url IN (SELECT value FROM json_each(?))').bind(JSON.stringify(urls))),
+    ...chunk(removed, URL_CHUNK_SIZE).flatMap((urls) =>
+      ['polled_feeds', 'expired_items'].map((table) =>
+        pollDb.prepare(`DELETE FROM ${table} WHERE feed_url IN (SELECT value FROM json_each(?))`).bind(JSON.stringify(urls)))),
   ];
   if (statements.length > 0) await pollDb.batch(statements);
 
   let expiredItems = 0;
   for (let round = 0; round < MAX_EXPIRY_DELETES; round++) {
-    const result = await pollDb
-      .prepare('DELETE FROM polled_items WHERE seq IN (SELECT seq FROM polled_items WHERE first_seen_at < ? LIMIT ?)')
-      .bind(now - ITEM_RETENTION_MS, EXPIRY_DELETE_CHUNK)
-      .run();
-    const changes = result.meta?.changes ?? 0;
+    const expired = 'SELECT seq FROM polled_items WHERE first_seen_at < ? ORDER BY first_seen_at, seq LIMIT ?';
+    const [, deleted] = await pollDb.batch([
+      pollDb
+        .prepare(
+          `INSERT OR IGNORE INTO expired_items (feed_url, guid)
+           SELECT feed_url, guid FROM polled_items
+           WHERE seq IN (${expired}) AND feed_url IN (SELECT feed_url FROM polled_feeds)`,
+        )
+        .bind(now - ITEM_RETENTION_MS, EXPIRY_DELETE_CHUNK),
+      pollDb
+        .prepare(`DELETE FROM polled_items WHERE seq IN (${expired})`)
+        .bind(now - ITEM_RETENTION_MS, EXPIRY_DELETE_CHUNK),
+    ]);
+    const changes = deleted.meta?.changes ?? 0;
     expiredItems += changes;
     if (changes < EXPIRY_DELETE_CHUNK) break;
   }
